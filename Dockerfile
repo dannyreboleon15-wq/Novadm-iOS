@@ -11,10 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
+ENV PORT=7860
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
+RUN chmod -R a+rX /app
 
-EXPOSE 3000
+EXPOSE 7860
 CMD ["npm", "start"]

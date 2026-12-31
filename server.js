@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 7860;
 const TMP_DIR = path.join(os.tmpdir(), 'novadm_ios');
 const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public'))
   ? path.join(__dirname, 'public')
@@ -370,12 +370,61 @@ function cleanupOldJobs() {
 
 setInterval(cleanupOldJobs, 2 * 60 * 1000).unref();
 
-// Detecta y prepara una copia escribible de cookies.txt (soporta Render Secret Files y env vars)
-function getWritableCookiesPath() {
-  const writableTarget = path.join(TMP_DIR, 'yt_cookies.txt');
+// Lee un secreto desde variable de entorno o /run/secrets/<NAME> (Hugging Face Spaces / Docker)
+function readSecretValue(name) {
+  if (process.env[name] && process.env[name].trim()) {
+    return process.env[name].trim();
+  }
+  const secretPath = `/run/secrets/${name}`;
+  try {
+    if (fs.existsSync(secretPath)) {
+      const val = fs.readFileSync(secretPath, 'utf8').trim();
+      if (val) return val;
+    }
+  } catch {}
+  return '';
+}
+
+function normalizeCookiesContent(raw, isBase64 = false) {
+  if (!raw) return '';
+  let text = raw.trim();
+  if (isBase64) {
+    try {
+      text = Buffer.from(text, 'base64').toString('utf8').trim();
+    } catch {
+      return '';
+    }
+  } else if (text.includes('\\n') && !text.includes('\n')) {
+    text = text.replace(/\\n/g, '\n');
+  }
+  return text.length > 20 ? text : '';
+}
+
+// Detecta y prepara una copia escribible de cookies.txt
+// Soporta Hugging Face Spaces Secrets (COOKIES_TXT, YOUTUBE_COOKIES, INSTAGRAM_COOKIES y *_B64)
+// y Render Secret Files (/etc/secrets/cookies.txt)
+function getWritableCookiesPath(targetUrl = '') {
+  const isInstagram = /instagram\.com/i.test(targetUrl);
+  const writableTarget = path.join(TMP_DIR, isInstagram ? 'ig_cookies.txt' : 'yt_cookies.txt');
+
+  // 1. Si es Instagram y hay secreto dedicado de Instagram, priorizarlo
+  if (isInstagram) {
+    const igB64 = normalizeCookiesContent(readSecretValue('INSTAGRAM_COOKIES_B64'), true);
+    const igRaw = normalizeCookiesContent(readSecretValue('INSTAGRAM_COOKIES'), false);
+    const igVal = igB64 || igRaw;
+    if (igVal) {
+      try {
+        fs.writeFileSync(writableTarget, igVal, 'utf8');
+        return writableTarget;
+      } catch {}
+    }
+  }
+
+  // 2. Archivos montados en disco (Render / Docker local / HF /run/secrets)
   const fileCandidates = [
     process.env.YTDLP_COOKIES_PATH,
     '/etc/secrets/cookies.txt',
+    '/run/secrets/cookies.txt',
     path.join(__dirname, 'cookies.txt')
   ].filter(Boolean);
 
@@ -388,21 +437,29 @@ function getWritableCookiesPath() {
     } catch {}
   }
 
-  try {
-    if (process.env.YOUTUBE_COOKIES_B64 && process.env.YOUTUBE_COOKIES_B64.trim()) {
-      const decoded = Buffer.from(process.env.YOUTUBE_COOKIES_B64.trim(), 'base64').toString('utf8');
-      if (decoded.trim().length > 20) {
-        fs.writeFileSync(writableTarget, decoded, 'utf8');
+  // 3. Variables / Secrets de Hugging Face o Render (combinadas o de YouTube)
+  const envCandidates = [
+    { val: readSecretValue('COOKIES_TXT_B64'), b64: true },
+    { val: readSecretValue('YOUTUBE_COOKIES_B64'), b64: true },
+    { val: readSecretValue('COOKIES_TXT'), b64: false },
+    { val: readSecretValue('YOUTUBE_COOKIES'), b64: false }
+  ];
+
+  for (const c of envCandidates) {
+    const text = normalizeCookiesContent(c.val, c.b64);
+    if (text) {
+      try {
+        fs.writeFileSync(writableTarget, text, 'utf8');
         return writableTarget;
-      }
+      } catch {}
     }
-    if (process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim().length > 20) {
-      fs.writeFileSync(writableTarget, process.env.YOUTUBE_COOKIES, 'utf8');
-      return writableTarget;
-    }
-  } catch {}
+  }
 
   return null;
+}
+
+function getProxyUrl() {
+  return readSecretValue('PROXY_URL');
 }
 
 function buildYtdlpArgs(url, quality, outTemplate) {
@@ -419,13 +476,14 @@ function buildYtdlpArgs(url, quality, outTemplate) {
     '-o', outTemplate
   ];
 
-  const cookiesFile = getWritableCookiesPath();
+  const cookiesFile = getWritableCookiesPath(url);
   if (cookiesFile) {
     args.push('--cookies', cookiesFile);
   }
 
-  if (process.env.PROXY_URL && process.env.PROXY_URL.trim()) {
-    args.push('--proxy', process.env.PROXY_URL.trim());
+  const proxyUrl = getProxyUrl();
+  if (proxyUrl) {
+    args.push('--proxy', proxyUrl);
   }
 
   if (quality === 'mp3') {
@@ -907,10 +965,11 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.0.1',
+    version: '2.1.0',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
-    youtubeCookies: Boolean(getWritableCookiesPath()),
-    proxyConfigured: Boolean(process.env.PROXY_URL && process.env.PROXY_URL.trim()),
+    youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
+    instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
+    proxyConfigured: Boolean(getProxyUrl()),
     tools: toolStatus,
     uptimeSec: Math.round(process.uptime())
   });
@@ -1059,12 +1118,13 @@ app.get('/api/info', async (req, res) => {
   }
 
   const args = ['--dump-json', '--no-playlist', '--no-warnings', url];
-  const cookiesFile = getWritableCookiesPath();
+  const cookiesFile = getWritableCookiesPath(url);
   if (cookiesFile) {
     args.unshift('--cookies', cookiesFile);
   }
-  if (process.env.PROXY_URL && process.env.PROXY_URL.trim()) {
-    args.unshift('--proxy', process.env.PROXY_URL.trim());
+  const proxyUrl = getProxyUrl();
+  if (proxyUrl) {
+    args.unshift('--proxy', proxyUrl);
   }
 
   const proc = spawn('yt-dlp', args);
