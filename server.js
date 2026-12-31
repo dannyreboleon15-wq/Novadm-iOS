@@ -369,7 +369,42 @@ function cleanupOldJobs() {
 
 setInterval(cleanupOldJobs, 2 * 60 * 1000).unref();
 
-function buildYtdlpArgs(url, quality, outTemplate, useClientWorkaround = true) {
+// Detecta y prepara una copia escribible de cookies.txt (soporta Render Secret Files y env vars)
+function getWritableCookiesPath() {
+  const writableTarget = path.join(TMP_DIR, 'yt_cookies.txt');
+  const fileCandidates = [
+    process.env.YTDLP_COOKIES_PATH,
+    '/etc/secrets/cookies.txt',
+    path.join(__dirname, 'cookies.txt')
+  ].filter(Boolean);
+
+  for (const src of fileCandidates) {
+    try {
+      if (fs.existsSync(src) && fs.statSync(src).size > 20) {
+        fs.copyFileSync(src, writableTarget);
+        return writableTarget;
+      }
+    } catch {}
+  }
+
+  try {
+    if (process.env.YOUTUBE_COOKIES_B64 && process.env.YOUTUBE_COOKIES_B64.trim()) {
+      const decoded = Buffer.from(process.env.YOUTUBE_COOKIES_B64.trim(), 'base64').toString('utf8');
+      if (decoded.trim().length > 20) {
+        fs.writeFileSync(writableTarget, decoded, 'utf8');
+        return writableTarget;
+      }
+    }
+    if (process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim().length > 20) {
+      fs.writeFileSync(writableTarget, process.env.YOUTUBE_COOKIES, 'utf8');
+      return writableTarget;
+    }
+  } catch {}
+
+  return null;
+}
+
+function buildYtdlpArgs(url, quality, outTemplate) {
   const args = [
     '--no-playlist',
     '--no-warnings',
@@ -383,8 +418,9 @@ function buildYtdlpArgs(url, quality, outTemplate, useClientWorkaround = true) {
     '-o', outTemplate
   ];
 
-  if (useClientWorkaround && /(youtube\.com|youtu\.be)/i.test(url)) {
-    args.push('--extractor-args', 'youtube:player_client=android,ios,web');
+  const cookiesFile = getWritableCookiesPath();
+  if (cookiesFile) {
+    args.push('--cookies', cookiesFile);
   }
 
   if (quality === 'mp3') {
@@ -403,6 +439,14 @@ function buildYtdlpArgs(url, quality, outTemplate, useClientWorkaround = true) {
   }
 
   return args;
+}
+
+function formatYtdlpError(stderr) {
+  const raw = String(stderr || '').trim();
+  if (/Sign in to confirm|--cookies|not a bot|cookies-from-browser/i.test(raw)) {
+    return 'YouTube pidió verificación de sesión en la IP de Render. Agrega el archivo secreto cookies.txt en Render para habilitar descargas de YouTube.';
+  }
+  return raw.slice(-280) || 'No se pudo descargar el enlace';
 }
 
 function parseSizeToBytes(str) {
@@ -568,10 +612,10 @@ function runDirectDownload(job, probe) {
   });
 }
 
-function runYtdlpDownload(job, useClientWorkaround = true) {
+function runYtdlpDownload(job) {
   return new Promise((resolve, reject) => {
     const outTemplate = path.join(TMP_DIR, `${job.id}.%(ext)s`);
-    const args = buildYtdlpArgs(job.url, job.quality, outTemplate, useClientWorkaround);
+    const args = buildYtdlpArgs(job.url, job.quality, outTemplate);
 
     job.mode = 'ytdlp';
     job.connections = 8;
@@ -674,7 +718,7 @@ function runYtdlpDownload(job, useClientWorkaround = true) {
       }
 
       if (code !== 0 || !finalPath || !fs.existsSync(finalPath)) {
-        return reject(new Error(stderr.slice(-300).trim() || 'No se pudo descargar el enlace'));
+        return reject(new Error(formatYtdlpError(stderr)));
       }
 
       const ext = path.extname(finalPath) || (job.quality === 'mp3' ? '.mp3' : '.mp4');
@@ -742,20 +786,7 @@ async function createAndRunJob({ url, quality = '720', title = '', source = 'web
       if (classification.mode === 'direct') {
         await runDirectDownload(job, classification);
       } else {
-        try {
-          await runYtdlpDownload(job, true);
-        } catch (firstErr) {
-          if (job.status === 'cancelled') throw firstErr;
-          // Reintento limpio sin extractor-args por si el cliente fallo
-          if (/(youtube\.com|youtu\.be)/i.test(url)) {
-            job.stageText = 'Reintentando con perfil alternativo...';
-            job.percent = 10;
-            emitJobUpdate(job);
-            await runYtdlpDownload(job, false);
-          } else {
-            throw firstErr;
-          }
-        }
+        await runYtdlpDownload(job);
       }
       return job;
     } catch (err) {
@@ -803,6 +834,7 @@ app.get('/api/health', (req, res) => {
     app: 'NovaDM iOS',
     version: '2.0.0',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
+    youtubeCookies: Boolean(getWritableCookiesPath()),
     tools: toolStatus,
     uptimeSec: Math.round(process.uptime())
   });
@@ -951,8 +983,9 @@ app.get('/api/info', async (req, res) => {
   }
 
   const args = ['--dump-json', '--no-playlist', '--no-warnings', url];
-  if (/(youtube\.com|youtu\.be)/i.test(url)) {
-    args.unshift('--extractor-args', 'youtube:player_client=android,ios,web');
+  const cookiesFile = getWritableCookiesPath();
+  if (cookiesFile) {
+    args.unshift('--cookies', cookiesFile);
   }
 
   const proc = spawn('yt-dlp', args);
