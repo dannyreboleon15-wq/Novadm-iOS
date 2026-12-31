@@ -750,6 +750,201 @@
     .cat-btn-1080 { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border) !important; }
     .cat-btn-mp3 { background: var(--audio-bg); color: var(--audio-text); }
 
+    /* Barra de navegador NovaCat + Reproductor + Ventana emergente flotante */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .browser-nav-btn {
+      width: 36px;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .quick-chip {
+      border: 1px solid var(--cat-border);
+      background: var(--cat-bg);
+      color: var(--cat-text);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .player-card {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 14px;
+    }
+    .player-card.show { display: block; animation: fadeUp 0.18s ease; }
+
+    .player-frame-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+    }
+
+    .player-frame-wrap iframe,
+    .player-frame-wrap video,
+    .player-frame-wrap img {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: cover;
+      display: block;
+    }
+
+    .player-body {
+      padding: 13px 15px;
+    }
+
+    .player-title {
+      font-size: 0.95rem;
+      font-weight: 800;
+      margin: 0 0 4px;
+      line-height: 1.3;
+    }
+
+    .player-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .cat-item { cursor: pointer; }
+    .cat-play-badge {
+      position: absolute;
+      left: 5px;
+      top: 5px;
+      background: rgba(29, 99, 237, 0.88);
+      color: #fff;
+      font-size: 0.66rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    /* Ventana emergente flotante de deteccion Video/Audio estilo NovaDM Android */
+    .media-popup {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      max-width: 696px;
+      margin: 0 auto;
+      z-index: 45;
+      background: var(--surface);
+      border: 2px solid var(--primary);
+      border-radius: 20px;
+      padding: 14px 15px;
+      box-shadow: 0 14px 40px rgba(15, 23, 42, 0.28);
+      transform: translateY(140%);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+
+    .media-popup.show {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .popup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .popup-detect {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+
+    .popup-pulse {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.22);
+    }
+
+    .popup-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 11px;
+    }
+
+    .popup-thumb {
+      width: 58px;
+      height: 40px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #0f172a;
+      flex-shrink: 0;
+    }
+
+    .popup-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .popup-actions {
+      display: grid;
+      grid-template-columns: 1.2fr 0.9fr 1fr;
+      gap: 8px;
+    }
+
+    .popup-actions button {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 8px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
     /* ==================== VISTA ATAJO DE iPHONE ==================== */
     .step-card {
       background: var(--surface);
@@ -1002,36 +1197,84 @@
     </section>
 
     <!-- ==================== VISTA 2: NAVEGADOR NOVACAT ==================== -->
-    <section id="view-novacat" class="view">
+    <section id="view-novacat" class="view" style="padding-bottom:175px;">
       <div class="novacat-banner">
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="font-size:1.45rem;">🐱</span>
           <div>
             <div style="font-weight:800;font-size:0.98rem;color:var(--cat-text);display:flex;align-items:center;gap:7px;">
               <span>Navegador NovaCat</span>
-              <span class="beta-pill">BETA</span>
+              <span class="beta-pill">DETECTOR</span>
             </div>
-            <div style="font-size:0.78rem;color:var(--text-muted);">Busca y descarga de YouTube sin anuncios</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);">Busca o pega cualquier URL — detecta video y audio al instante</div>
           </div>
         </div>
-        <button id="btnBackDownloads" class="f-pill" type="button">← Volver</button>
+        <button id="btnBackDownloads" class="f-pill" type="button">← Descargas</button>
       </div>
 
       <div class="card">
-        <div class="url-box" style="margin-bottom:12px;">
-          <input
-            id="catSearchInput"
-            type="text"
-            placeholder="Buscar videos, canciones o canales..."
-            autocomplete="off"
-          />
-          <button id="btnCatSearch" class="btn-download" style="padding:9px 15px;font-size:0.86rem;border-radius:10px;" type="button">Buscar</button>
+        <div class="browser-bar">
+          <button id="btnCatBackPlayer" class="browser-nav-btn" type="button" title="Volver a resultados">←</button>
+          <button id="btnCatHome" class="browser-nav-btn" type="button" title="Inicio NovaCat">🏠</button>
+          <div class="url-box" style="flex:1;">
+            <input
+              id="catSearchInput"
+              type="text"
+              placeholder="Buscar video/música o pegar URL..."
+              autocomplete="off"
+            />
+            <button id="btnCatSearch" class="btn-download" style="padding:8px 13px;font-size:0.84rem;border-radius:10px;" type="button">Ir</button>
+          </div>
         </div>
+
+        <div class="quick-chips">
+          <button class="quick-chip" data-catq="música éxitos 2026" type="button">🎵 Música</button>
+          <button class="quick-chip" data-catq="tendencias virales hoy" type="button">🔥 Tendencias</button>
+          <button class="quick-chip" data-catq="trailers películas 2026" type="button">🎬 Tráilers</button>
+          <button class="quick-chip" id="btnCatPasteUrl" type="button">📋 Analizar enlace copiado</button>
+        </div>
+
         <div id="catAlert" class="alert-box"></div>
+      </div>
+
+      <!-- Reproductor integrado / Vista de página detectada -->
+      <div id="catPlayerCard" class="player-card">
+        <div class="player-frame-wrap" id="catPlayerMedia"></div>
+        <div class="player-body">
+          <div class="player-title" id="catPlayerTitle"></div>
+          <div class="player-sub">
+            <span id="catPlayerMeta"></span>
+            <button id="btnShowPopupAgain" class="dl-btn-retry" style="padding:5px 10px;font-size:0.75rem;" type="button">⚡ Descargar</button>
+          </div>
+        </div>
       </div>
 
       <div id="catResultsList"></div>
     </section>
+
+    <!-- VENTANA EMERGENTE FLOTANTE DE DETECCIÓN VIDEO Y AUDIO -->
+    <div id="mediaPopup" class="media-popup" aria-live="polite">
+      <div class="popup-head">
+        <span class="popup-detect">
+          <span class="popup-pulse"></span>
+          <span>Video y Audio detectados</span>
+          <span id="popupSourceBadge" class="cat-tag video" style="font-size:0.68rem;">YouTube</span>
+        </span>
+        <button id="btnClosePopup" class="dl-remove" style="width:26px;height:26px;" type="button">✕</button>
+      </div>
+      <div class="popup-info">
+        <img id="popupThumb" class="popup-thumb" src="" alt="" />
+        <div style="min-width:0;flex:1;">
+          <div id="popupTitle" class="popup-title"></div>
+          <div id="popupMeta" style="font-size:0.74rem;color:var(--text-muted);margin-top:2px;"></div>
+        </div>
+      </div>
+      <div class="popup-actions">
+        <button id="btnPopup720" class="cat-btn-720" type="button">↓ Video 720p</button>
+        <button id="btnPopup1080" class="cat-btn-1080" type="button">1080p HD</button>
+        <button id="btnPopupMp3" class="cat-btn-mp3" type="button">🎵 Audio MP3</button>
+      </div>
+    </div>
 
     <!-- ==================== VISTA 3: ATAJO DE iPHONE ==================== -->
     <section id="view-shortcut" class="view">
@@ -1270,6 +1513,9 @@
 
       document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
       document.getElementById(`view-${view}`).classList.add('active');
+      if (view !== 'novacat') {
+        closeCatPlayer(true);
+      }
 
       const sub = document.getElementById('headerSub');
       if (view === 'novacat') sub.textContent = 'Navegador NovaCat BETA';
@@ -1629,30 +1875,99 @@
       startNewDownload(item.url, item.quality || '720', item.title || '', true);
     };
 
-    // ==================== NOVACAT BUSCADOR ====================
+    // ==================== NOVACAT NAVEGADOR + VENTANA EMERGENTE ====================
+    let detectedMedia = null;
+
+    function extractYoutubeId(url) {
+      const s = String(url || '');
+      const m = s.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+      return m ? m[1] : '';
+    }
+
+    function looksLikeUrl(input) {
+      const s = String(input || '').trim();
+      if (/^https?:\/\//i.test(s)) return true;
+      if (/^(www\.)?[a-z0-9-]+\.[a-z]{2,}(\/|$)/i.test(s) && !s.includes(' ')) return true;
+      return false;
+    }
+
+    function showMediaPopup(media) {
+      if (!media || !media.url) return;
+      detectedMedia = media;
+      document.getElementById('popupTitle').textContent = media.title || 'Multimedia detectado';
+      document.getElementById('popupMeta').textContent = [media.uploader, media.duration].filter(Boolean).join(' • ') || 'Listo para descargar en video o audio';
+      document.getElementById('popupSourceBadge').textContent = media.extractor || 'Multimedia';
+      const thumb = document.getElementById('popupThumb');
+      if (media.thumbnail) {
+        thumb.src = media.thumbnail;
+        thumb.style.display = 'block';
+      } else {
+        thumb.style.display = 'none';
+      }
+      document.getElementById('mediaPopup').classList.add('show');
+    }
+
+    function hideMediaPopup() {
+      document.getElementById('mediaPopup').classList.remove('show');
+    }
+
+    function closeCatPlayer(stopAudio = true) {
+      const card = document.getElementById('catPlayerCard');
+      card.classList.remove('show');
+      if (stopAudio) {
+        document.getElementById('catPlayerMedia').innerHTML = '';
+      }
+      hideMediaPopup();
+    }
+
+    function openInCatPlayer(media) {
+      const card = document.getElementById('catPlayerCard');
+      const wrap = document.getElementById('catPlayerMedia');
+      const ytId = media.id || extractYoutubeId(media.url);
+
+      if (ytId) {
+        wrap.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+      } else if (media.mode === 'direct' && String(media.mimeType || '').startsWith('video/')) {
+        wrap.innerHTML = `<video src="${escapeHtml(media.url)}" controls playsinline></video>`;
+      } else if (media.thumbnail) {
+        wrap.innerHTML = `<img src="${escapeHtml(media.thumbnail)}" alt="" />`;
+      } else {
+        wrap.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-weight:700;">🎬 Multimedia detectado</div>`;
+      }
+
+      document.getElementById('catPlayerTitle').textContent = media.title || media.url;
+      document.getElementById('catPlayerMeta').textContent = [media.uploader, media.duration, media.extractor].filter(Boolean).join(' • ');
+      card.classList.add('show');
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      // Mostrar automáticamente la ventana emergente de Video y Audio detectados
+      showMediaPopup(media);
+    }
+
     function renderCatResults() {
       const el = document.getElementById('catResultsList');
       if (!state.catResults.length) {
         el.innerHTML = `
           <div class="empty-state">
             <div class="emoji">🐱</div>
-            <strong>Explora con NovaCat</strong>
-            <p>Escribe el nombre de un video o canción arriba para descargarlo directo sin anuncios.</p>
+            <strong>Navegador NovaCat</strong>
+            <p>Busca cualquier video o canción arriba, o pega la URL de una página (YouTube, TikTok, Instagram, Facebook) para detectar su video y audio al instante.</p>
           </div>
         `;
         return;
       }
 
       el.innerHTML = state.catResults.map((item, idx) => `
-        <div class="cat-item">
+        <div class="cat-item" onclick="window.__catPlay(${idx})">
           <div class="cat-thumb-wrap">
             <img class="cat-thumb" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />
+            <span class="cat-play-badge">▶ Ver</span>
             ${item.duration ? `<span class="cat-dur">${escapeHtml(item.duration)}</span>` : ''}
           </div>
           <div class="cat-info">
             <div class="cat-title">${escapeHtml(item.title)}</div>
             <div class="cat-sub">${escapeHtml(item.uploader || 'YouTube')}</div>
-            <div class="cat-btns">
+            <div class="cat-btns" onclick="event.stopPropagation()">
               <button class="cat-btn-720" onclick="window.__catDownload(${idx}, '720')">↓ 720p</button>
               <button class="cat-btn-1080" onclick="window.__catDownload(${idx}, '1080')">1080p</button>
               <button class="cat-btn-mp3" onclick="window.__catDownload(${idx}, 'mp3')">🎵 MP3</button>
@@ -1662,24 +1977,83 @@
       `).join('');
     }
 
+    window.__catPlay = (idx) => {
+      const item = state.catResults[idx];
+      if (!item) return;
+      openInCatPlayer({
+        id: item.id,
+        url: item.url,
+        title: item.title,
+        thumbnail: item.thumbnail,
+        uploader: item.uploader,
+        duration: item.duration,
+        extractor: 'YouTube'
+      });
+    };
+
     window.__catDownload = (idx, q) => {
       const item = state.catResults[idx];
       if (!item) return;
+      closeCatPlayer(true);
       startNewDownload(item.url, q, item.title, true);
     };
 
-    async function runCatSearch() {
-      const q = document.getElementById('catSearchInput').value.trim();
-      if (!q) return;
-      state.catQuery = q;
+    async function runCatOmnibox(queryOverride = null) {
+      const raw = (queryOverride !== null ? queryOverride : document.getElementById('catSearchInput').value).trim();
+      if (!raw) return;
+
+      document.getElementById('catSearchInput').value = raw;
+      state.catQuery = raw;
       saveState();
 
       const btn = document.getElementById('btnCatSearch');
       btn.disabled = true;
-      setAlert('catAlert', 'Buscando en NovaCat sin anuncios...', 'info');
 
+      // Si el usuario escribió o pegó una URL, analizar la página y lanzar detector flotante
+      if (looksLikeUrl(raw)) {
+        const normalizedUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+        setAlert('catAlert', 'Analizando página y detectando video/audio...', 'info');
+        try {
+          const ytId = extractYoutubeId(normalizedUrl);
+          if (ytId) {
+            // Reproducir de inmediato mientras llegan los metadatos del servidor
+            openInCatPlayer({
+              id: ytId,
+              url: normalizedUrl,
+              title: 'Cargando información del video...',
+              thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+              extractor: 'YouTube'
+            });
+          }
+
+          const res = await fetch(`/api/info?url=${encodeURIComponent(normalizedUrl)}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'No se detectó video o audio descargable en esa página');
+
+          setAlert('catAlert', '');
+          openInCatPlayer({
+            id: ytId,
+            url: data.webpage_url || normalizedUrl,
+            title: data.title || data.filename || normalizedUrl,
+            thumbnail: data.thumbnail || (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : ''),
+            uploader: data.uploader || '',
+            duration: data.duration || '',
+            extractor: data.extractor || 'Web',
+            mode: data.mode,
+            mimeType: data.mimeType
+          });
+        } catch (err) {
+          setAlert('catAlert', err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      // Si escribió palabras, buscar como navegador de videos/música
+      setAlert('catAlert', 'Buscando videos y música en NovaCat...', 'info');
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(raw)}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Error buscando en NovaCat');
 
@@ -1747,9 +2121,50 @@
 
     document.getElementById('btnOpenNovaCat').addEventListener('click', () => switchView('novacat'));
     document.getElementById('btnBackDownloads').addEventListener('click', () => switchView('downloads'));
-    document.getElementById('btnCatSearch').addEventListener('click', runCatSearch);
+    document.getElementById('btnCatSearch').addEventListener('click', () => runCatOmnibox());
     document.getElementById('catSearchInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') runCatSearch();
+      if (e.key === 'Enter') runCatOmnibox();
+    });
+    document.getElementById('btnCatBackPlayer').addEventListener('click', () => closeCatPlayer(true));
+    document.getElementById('btnCatHome').addEventListener('click', () => {
+      closeCatPlayer(true);
+      document.getElementById('catSearchInput').value = '';
+      setAlert('catAlert', '');
+    });
+    document.querySelectorAll('.quick-chip[data-catq]').forEach((btn) => {
+      btn.addEventListener('click', () => runCatOmnibox(btn.dataset.catq));
+    });
+    document.getElementById('btnCatPasteUrl').addEventListener('click', async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text) runCatOmnibox(text);
+        else showToast('Portapapeles vacío');
+      } catch {
+        document.getElementById('catSearchInput').focus();
+        showToast('Pega la URL arriba y pulsa Ir');
+      }
+    });
+    document.getElementById('btnClosePopup').addEventListener('click', hideMediaPopup);
+    document.getElementById('btnShowPopupAgain').addEventListener('click', () => {
+      if (detectedMedia) showMediaPopup(detectedMedia);
+    });
+    document.getElementById('btnPopup720').addEventListener('click', () => {
+      if (!detectedMedia) return;
+      const m = detectedMedia;
+      closeCatPlayer(true);
+      startNewDownload(m.url, '720', m.title || '', true);
+    });
+    document.getElementById('btnPopup1080').addEventListener('click', () => {
+      if (!detectedMedia) return;
+      const m = detectedMedia;
+      closeCatPlayer(true);
+      startNewDownload(m.url, '1080', m.title || '', true);
+    });
+    document.getElementById('btnPopupMp3').addEventListener('click', () => {
+      if (!detectedMedia) return;
+      const m = detectedMedia;
+      closeCatPlayer(true);
+      startNewDownload(m.url, 'mp3', m.title || '', true);
     });
 
     document.getElementById('btnClearList').addEventListener('click', () => {

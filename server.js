@@ -975,7 +975,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.1.3',
+    version: '2.2.0',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
     instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
