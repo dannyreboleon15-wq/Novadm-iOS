@@ -467,6 +467,9 @@ function buildYtdlpArgs(url, quality, outTemplate) {
     '--no-playlist',
     '--no-warnings',
     '--newline',
+    '--js-runtimes', 'deno',
+    '--js-runtimes', 'node',
+    '--remote-components', 'ejs:github',
     '--concurrent-fragments', '8',
     '--http-chunk-size', '10M',
     '--progress-template',
@@ -965,7 +968,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.1.0',
+    version: '2.1.1',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
     instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
@@ -1117,7 +1120,15 @@ app.get('/api/info', async (req, res) => {
     });
   }
 
-  const args = ['--dump-json', '--no-playlist', '--no-warnings', url];
+  const args = [
+    '--dump-json',
+    '--no-playlist',
+    '--no-warnings',
+    '--js-runtimes', 'deno',
+    '--js-runtimes', 'node',
+    '--remote-components', 'ejs:github',
+    url
+  ];
   const cookiesFile = getWritableCookiesPath(url);
   if (cookiesFile) {
     args.unshift('--cookies', cookiesFile);
