@@ -34,7 +34,7 @@ const toolStatus = {
 
 function checkCommand(cmd, args = ['--version']) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 5000 }, (err, stdout) => {
+    execFile(cmd, args, { timeout: 15000 }, (err, stdout) => {
       if (err) return resolve({ ok: false, output: '' });
       resolve({ ok: true, output: (stdout || '').split('\n')[0].trim() });
     });
@@ -61,7 +61,8 @@ function sanitizeFilename(name, fallback = 'NovaDM_Archivo') {
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 85);
+    .slice(0, 75)
+    .replace(/[. ]+$/g, '');
   return cleaned || fallback;
 }
 
@@ -423,13 +424,21 @@ function buildYtdlpArgs(url, quality, outTemplate) {
     args.push('--cookies', cookiesFile);
   }
 
+  if (process.env.PROXY_URL && process.env.PROXY_URL.trim()) {
+    args.push('--proxy', process.env.PROXY_URL.trim());
+  }
+
   if (quality === 'mp3') {
     args.push('-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '0', url);
   } else {
     const maxH = quality === '1080' ? 1080 : quality === '480' ? 480 : 720;
-    // Prioriza H.264 (avc1) + AAC (mp4a) para compatibilidad 100% con iPhone 8 Plus y app Fotos
+    // Prioriza H.264 (avc1/h264) + AAC (mp4a) incluso en streams unicos (TikTok/Reels/Shorts)
+    // para garantizar compatibilidad 100% con Fotos de iPhone 8 Plus
     const fmt = [
       `bestvideo[height<=${maxH}][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a]`,
+      `best[height<=${maxH}][vcodec^=avc1][ext=mp4]`,
+      `best[vcodec^=avc1][ext=mp4]`,
+      `best[vcodec*=h264][ext=mp4]`,
       `bestvideo[height<=${maxH}][ext=mp4]+bestaudio[ext=m4a]`,
       `best[height<=${maxH}][ext=mp4]`,
       `best[ext=mp4]`,
@@ -441,10 +450,72 @@ function buildYtdlpArgs(url, quality, outTemplate) {
   return args;
 }
 
+// Verifica con ffprobe que el MP4 sea H.264 (avc1) + yuv420p para que Fotos de iPhone siempre lo acepte
+function ensureIosCompatibleMp4(filePath, job) {
+  return new Promise((resolve) => {
+    if (!toolStatus.ffmpeg || path.extname(filePath).toLowerCase() !== '.mp4') {
+      return resolve(filePath);
+    }
+
+    execFile(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-select_streams', 'v:0',
+        '-show_entries', 'stream=codec_name,pix_fmt',
+        '-of', 'csv=p=0',
+        filePath
+      ],
+      { timeout: 10000 },
+      (err, stdout) => {
+        if (err) return resolve(filePath);
+        const [codec = '', pixFmt = ''] = (stdout || '').trim().toLowerCase().split(',');
+        if (codec === 'h264' && (!pixFmt || pixFmt === 'yuv420p')) {
+          return resolve(filePath);
+        }
+
+        // Recodificar rapido a H.264 compatible con iPhone 8 Plus (ej. TikTok ByteVC1/HEVC)
+        const convertedPath = filePath.replace(/\.mp4$/i, '_ios.mp4');
+        job.status = 'merging';
+        job.percent = 98;
+        job.stageText = 'Optimizando video H.264 para Fotos de iPhone...';
+        emitJobUpdate(job);
+
+        const ff = spawn('ffmpeg', [
+          '-y',
+          '-i', filePath,
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-crf', '23',
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac',
+          '-b:a', '128k',
+          '-movflags', '+faststart',
+          convertedPath
+        ]);
+
+        ff.on('close', (code) => {
+          if (code === 0 && fs.existsSync(convertedPath) && fs.statSync(convertedPath).size > 1000) {
+            fs.unlink(filePath, () => {});
+            return resolve(convertedPath);
+          }
+          if (fs.existsSync(convertedPath)) fs.unlink(convertedPath, () => {});
+          resolve(filePath);
+        });
+
+        ff.on('error', () => resolve(filePath));
+      }
+    );
+  });
+}
+
 function formatYtdlpError(stderr) {
   const raw = String(stderr || '').trim();
   if (/Sign in to confirm|--cookies|not a bot|cookies-from-browser/i.test(raw)) {
-    return 'YouTube pidió verificación de sesión en la IP de Render. Agrega el archivo secreto cookies.txt en Render para habilitar descargas de YouTube.';
+    return 'YouTube pidió verificación de sesión en la IP de Render. Agrega cookies.txt o PROXY_URL en Render.';
+  }
+  if (/instagram.*(login|rate-limit|empty media|cookies)|Requested content is not available/i.test(raw)) {
+    return 'Instagram bloqueó la IP de Render o requiere inicio de sesión. Agrega cookies.txt o PROXY_URL en Render.';
   }
   return raw.slice(-280) || 'No se pudo descargar el enlace';
 }
@@ -703,7 +774,7 @@ function runYtdlpDownload(job) {
       reject(new Error(`No se pudo ejecutar yt-dlp: ${err.message}`));
     });
 
-    proc.on('close', (code) => {
+    proc.on('close', async (code) => {
       jobProcesses.delete(job.id);
       if (job.status === 'cancelled') return reject(new Error('Descarga cancelada'));
 
@@ -719,6 +790,10 @@ function runYtdlpDownload(job) {
 
       if (code !== 0 || !finalPath || !fs.existsSync(finalPath)) {
         return reject(new Error(formatYtdlpError(stderr)));
+      }
+
+      if (job.quality !== 'mp3') {
+        finalPath = await ensureIosCompatibleMp4(finalPath, job);
       }
 
       const ext = path.extname(finalPath) || (job.quality === 'mp3' ? '.mp3' : '.mp4');
@@ -832,9 +907,10 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.0.0',
+    version: '2.0.1',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     youtubeCookies: Boolean(getWritableCookiesPath()),
+    proxyConfigured: Boolean(process.env.PROXY_URL && process.env.PROXY_URL.trim()),
     tools: toolStatus,
     uptimeSec: Math.round(process.uptime())
   });
@@ -986,6 +1062,9 @@ app.get('/api/info', async (req, res) => {
   const cookiesFile = getWritableCookiesPath();
   if (cookiesFile) {
     args.unshift('--cookies', cookiesFile);
+  }
+  if (process.env.PROXY_URL && process.env.PROXY_URL.trim()) {
+    args.unshift('--proxy', process.env.PROXY_URL.trim());
   }
 
   const proc = spawn('yt-dlp', args);
