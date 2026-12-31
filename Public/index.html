@@ -1143,6 +1143,17 @@
     }
 
     const STORAGE_KEY = 'novadm_ios_v2_state';
+    const CLIENT_ID_KEY = 'novadm_ios_client_id';
+    let clientId = '';
+    try {
+      clientId = localStorage.getItem(CLIENT_ID_KEY) || '';
+      if (!clientId) {
+        clientId = 'cid_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+        localStorage.setItem(CLIENT_ID_KEY, clientId);
+      }
+    } catch {
+      clientId = 'cid_' + Math.random().toString(36).slice(2, 12);
+    }
     const activeStreams = new Map();
     const activePollers = new Map();
 
@@ -1436,8 +1447,11 @@
       try {
         const res = await fetch('/api/jobs', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, quality, title: titleOverride, source: 'web' })
+          headers: {
+            'Content-Type': 'application/json',
+            'X-NovaDM-Client': clientId
+          },
+          body: JSON.stringify({ url, quality, title: titleOverride, source: 'web', clientId })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'No se pudo iniciar la descarga');
@@ -1468,7 +1482,10 @@
 
     async function syncServerJobs() {
       try {
-        const res = await fetch('/api/jobs', { cache: 'no-store' });
+        const res = await fetch(`/api/jobs?clientId=${encodeURIComponent(clientId)}`, {
+          cache: 'no-store',
+          headers: { 'X-NovaDM-Client': clientId }
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (!Array.isArray(data.jobs)) return;

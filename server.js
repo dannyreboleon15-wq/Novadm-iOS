@@ -877,15 +877,16 @@ function runYtdlpDownload(job) {
   });
 }
 
-async function createAndRunJob({ url, quality = '720', title = '', source = 'web' }) {
+async function createAndRunJob({ url, quality = '720', title = '', source = 'web', clientId = '' }) {
   cleanupOldJobs();
-  const id = `nova_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const id = `nova_${Date.now()}_${crypto.randomBytes(12).toString('hex')}`;
   const cleanQuality = ['1080', '720', '480', 'mp3', 'direct', 'auto'].includes(String(quality).toLowerCase())
     ? String(quality).toLowerCase()
     : '720';
 
   const job = {
     id,
+    clientId: String(clientId || '').slice(0, 64),
     url,
     quality: cleanQuality,
     mode: 'auto',
@@ -968,7 +969,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.1.1',
+    version: '2.1.2',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
     instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
@@ -978,9 +979,14 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Listar trabajos recientes (incluye descargas lanzadas desde el Atajo de iPhone)
+// Listar solo los trabajos privados del dispositivo actual (nunca los de otros usuarios)
 app.get('/api/jobs', (req, res) => {
+  const clientId = String(req.headers['x-novadm-client'] || req.query.clientId || '').trim();
+  if (!clientId) {
+    return res.json({ jobs: [] });
+  }
   const list = Array.from(jobs.values())
+    .filter((j) => j.clientId && j.clientId === clientId)
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 20)
     .map(publicJobView);
@@ -998,8 +1004,9 @@ app.post('/api/jobs', async (req, res) => {
   const quality = req.body?.quality || req.query?.quality || '720';
   const title = req.body?.title || '';
   const source = req.body?.source || 'web';
+  const clientId = String(req.headers['x-novadm-client'] || req.body?.clientId || '').trim();
 
-  const job = await createAndRunJob({ url, quality, title, source });
+  const job = await createAndRunJob({ url, quality, title, source, clientId });
   job._promise.catch(() => {}); // El error se reporta en el estado del job
   res.status(201).json(publicJobView(job));
 });
@@ -1087,8 +1094,15 @@ async function handleDirectShortcut(req, res) {
   const title = req.query.title || '';
 
   try {
-    const job = await createAndRunJob({ url, quality, title, source: 'shortcut' });
+    const job = await createAndRunJob({ url, quality, title, source: 'shortcut', clientId: '' });
     await job._promise;
+    // Eliminar archivo temporal del servidor apenas se termine de enviar al iPhone
+    res.on('finish', () => {
+      if (job.filePath && fs.existsSync(job.filePath)) {
+        fs.unlink(job.filePath, () => {});
+      }
+      jobs.delete(job.id);
+    });
     return sendFileToIos(res, job);
   } catch (err) {
     return res.status(500).send(`NovaDM no pudo descargar este enlace: ${err.message || 'Error desconocido'}`);
