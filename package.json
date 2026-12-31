@@ -1,7 +1,7 @@
 {
   "name": "novadm-ios",
-  "version": "1.0.0",
-  "description": "NovaDM PWA para iPhone",
+  "version": "2.0.0",
+  "description": "NovaDM v2.0.0 PWA + Acelerador y Atajos para iPhone",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

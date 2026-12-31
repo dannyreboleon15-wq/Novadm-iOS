@@ -1,22 +1,24 @@
 {
   "name": "NovaDM",
   "short_name": "NovaDM",
-  "description": "Gestor de descargas y navegador NovaCat para iPhone",
+  "description": "Gestor y acelerador de descargas + NovaCat para iPhone",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0f19",
-  "theme_color": "#0b0f19",
+  "background_color": "#f1f5fb",
+  "theme_color": "#1d63ed",
   "orientation": "portrait",
   "icons": [
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

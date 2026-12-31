@@ -3,56 +3,980 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn } = require('child_process');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const TMP_DIR = path.join(os.tmpdir(), 'novadm_ios');
+const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public'))
+  ? path.join(__dirname, 'public')
+  : path.join(__dirname, 'Public');
+
+const MAX_JOBS = 30;
+const JOB_TTL_MS = 20 * 60 * 1000; // 20 minutos en disco temporal
+const MAX_TMP_BYTES = 450 * 1024 * 1024; // ~450 MB limite seguro para Render Free
 
 if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR, { recursive: true });
 
+app.set('trust proxy', 1);
 app.use(cors());
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'Public')));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(PUBLIC_DIR));
 
-// Limpia nombres de archivo para iOS Safari
-function sanitizeFilename(name) {
-  return (name || 'NovaDM_Archivo')
+// Estado de herramientas del servidor
+const toolStatus = {
+  ytdlp: false,
+  aria2c: false,
+  ffmpeg: false,
+  ytdlpVersion: ''
+};
+
+function checkCommand(cmd, args = ['--version']) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5000 }, (err, stdout) => {
+      if (err) return resolve({ ok: false, output: '' });
+      resolve({ ok: true, output: (stdout || '').split('\n')[0].trim() });
+    });
+  });
+}
+
+async function detectTools() {
+  const [yt, aria, ff] = await Promise.all([
+    checkCommand('yt-dlp', ['--version']),
+    checkCommand('aria2c', ['--version']),
+    checkCommand('ffmpeg', ['-version'])
+  ]);
+  toolStatus.ytdlp = yt.ok;
+  toolStatus.ytdlpVersion = yt.output;
+  toolStatus.aria2c = aria.ok;
+  toolStatus.ffmpeg = ff.ok;
+  console.log('[NovaDM] Herramientas detectadas:', toolStatus);
+}
+detectTools();
+
+// Limpia nombres de archivo para iOS Safari y Archivos
+function sanitizeFilename(name, fallback = 'NovaDM_Archivo') {
+  const cleaned = String(name || '')
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 80);
+    .slice(0, 85);
+  return cleaned || fallback;
 }
 
-// Salud del servidor
+function asciiFallbackName(name) {
+  return sanitizeFilename(name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '_')
+    .replace(/"/g, '') || 'NovaDM_Archivo';
+}
+
+// Extrae la primera URL valida desde texto compartido por apps de iOS
+function extractUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const match = raw.trim().match(/https?:\/\/[^\s<>"']+/i);
+  if (!match) return '';
+  return match[0].replace(/[),.;]+$/, '');
+}
+
+// Proteccion basica contra SSRF (bloquea IPs locales / privadas)
+function isSafeHttpUrl(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const MEDIA_PLATFORM_REGEX =
+  /(youtube\.com|youtu\.be|music\.youtube\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|twitter\.com|x\.com|vimeo\.com|twitch\.tv|reddit\.com|redd\.it|soundcloud\.com|dailymotion\.com|pinterest\.|threads\.net|bilibili\.com|rumble\.com|kick\.com)/i;
+
+function getCategoryFromExt(ext, mime = '') {
+  const e = (ext || '').toLowerCase().replace(/^\./, '');
+  const m = (mime || '').toLowerCase();
+  if (['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp'].includes(e) || m.startsWith('video/')) {
+    return 'video';
+  }
+  if (['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'].includes(e) || m.startsWith('audio/')) {
+    return 'audio';
+  }
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(e) || /zip|rar|tar|7z|compressed/.test(m)) {
+    return 'compressed';
+  }
+  if (['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'epub'].includes(e) || m.includes('pdf')) {
+    return 'document';
+  }
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'svg', 'bmp'].includes(e) || m.startsWith('image/')) {
+    return 'image';
+  }
+  return 'other';
+}
+
+function getMimeFromExt(ext) {
+  const map = {
+    '.mp4': 'video/mp4',
+    '.mov': 'video/quicktime',
+    '.m4v': 'video/x-m4v',
+    '.webm': 'video/webm',
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.flac': 'audio/flac',
+    '.pdf': 'application/pdf',
+    '.zip': 'application/zip',
+    '.rar': 'application/vnd.rar',
+    '.7z': 'application/x-7z-compressed',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.txt': 'text/plain; charset=utf-8'
+  };
+  return map[(ext || '').toLowerCase()] || 'application/octet-stream';
+}
+
+function getExtFromMime(mime) {
+  const m = (mime || '').split(';')[0].trim().toLowerCase();
+  const map = {
+    'video/mp4': '.mp4',
+    'video/quicktime': '.mov',
+    'video/webm': '.webm',
+    'audio/mpeg': '.mp3',
+    'audio/mp4': '.m4a',
+    'audio/aac': '.aac',
+    'audio/wav': '.wav',
+    'application/pdf': '.pdf',
+    'application/zip': '.zip',
+    'application/x-zip-compressed': '.zip',
+    'application/vnd.rar': '.rar',
+    'application/x-7z-compressed': '.7z',
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif'
+  };
+  return map[m] || '';
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val.toFixed(val >= 100 || idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function parseFilenameFromDisposition(header) {
+  if (!header) return '';
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1].replace(/["']/g, ''));
+    } catch {}
+  }
+  const basicMatch = header.match(/filename\s*=\s*"?([^";]+)"?/i);
+  return basicMatch ? basicMatch[1].trim() : '';
+}
+
+// Detecta si la URL es un archivo directo (ZIP, PDF, MP4, etc.) o una plataforma multimedia (yt-dlp)
+async function classifyUrl(url, requestedQuality = '720') {
+  if (requestedQuality === 'direct') {
+    const probe = await probeDirectUrl(url);
+    return { mode: 'direct', ...probe };
+  }
+
+  if (MEDIA_PLATFORM_REGEX.test(url)) {
+    return { mode: 'ytdlp' };
+  }
+
+  const probe = await probeDirectUrl(url);
+  if (probe.isDirect) {
+    return { mode: 'direct', ...probe };
+  }
+
+  return { mode: 'ytdlp' };
+}
+
+async function probeDirectUrl(url) {
+  try {
+    const res = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15'
+      }
+    });
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const contentLength = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+    const disposition = res.headers.get('content-disposition') || '';
+    const finalUrl = res.url || url;
+
+    const isHtml =
+      contentType.startsWith('text/html') ||
+      contentType.startsWith('application/xhtml') ||
+      !contentType;
+
+    let rawName = parseFilenameFromDisposition(disposition);
+    if (!rawName) {
+      try {
+        const u = new URL(finalUrl);
+        rawName = decodeURIComponent(path.basename(u.pathname || ''));
+      } catch {}
+    }
+
+    let ext = path.extname(rawName);
+    if (!ext) ext = getExtFromMime(contentType);
+    const base = sanitizeFilename(ext ? rawName.slice(0, -ext.length) : rawName, 'Archivo_NovaDM');
+    const filename = `${base}${ext}`;
+
+    return {
+      isDirect: res.ok && !isHtml,
+      filename,
+      title: base,
+      ext,
+      contentType: contentType.split(';')[0] || getMimeFromExt(ext),
+      totalBytes: contentLength,
+      category: getCategoryFromExt(ext, contentType),
+      finalUrl
+    };
+  } catch {
+    return { isDirect: false, filename: '', title: '', ext: '', contentType: '', totalBytes: 0, category: 'other' };
+  }
+}
+
+// ==================== GESTOR DE JOBS EN VIVO ====================
+const jobs = new Map();
+const jobStreams = new Map(); // jobId -> Set<res>
+const jobProcesses = new Map(); // jobId -> { kill: fn }
+
+function publicJobView(job) {
+  return {
+    id: job.id,
+    url: job.url,
+    quality: job.quality,
+    mode: job.mode,
+    title: job.title,
+    filename: job.filename,
+    category: job.category,
+    status: job.status,
+    stageText: job.stageText,
+    percent: job.percent,
+    speed: job.speed,
+    eta: job.eta,
+    downloadedBytes: job.downloadedBytes,
+    totalBytes: job.totalBytes,
+    fileSize: job.fileSize,
+    connections: job.connections,
+    mimeType: job.mimeType,
+    thumbnail: job.thumbnail,
+    uploader: job.uploader,
+    duration: job.duration,
+    extractor: job.extractor,
+    source: job.source,
+    error: job.error,
+    downloadUrl: job.status === 'ready' ? `/api/jobs/${job.id}/file` : null,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt
+  };
+}
+
+function emitJobUpdate(job) {
+  job.updatedAt = Date.now();
+  const clients = jobStreams.get(job.id);
+  if (!clients || clients.size === 0) return;
+  const payload = `data: ${JSON.stringify(publicJobView(job))}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(payload);
+    } catch {}
+  }
+}
+
+function cleanupOldJobs() {
+  const now = Date.now();
+  // Eliminar por antiguedad
+  for (const [id, job] of jobs.entries()) {
+    const isRunning = ['analyzing', 'downloading', 'merging'].includes(job.status);
+    if (!isRunning && now - job.updatedAt > JOB_TTL_MS) {
+      if (job.filePath && fs.existsSync(job.filePath)) {
+        fs.unlink(job.filePath, () => {});
+      }
+      jobs.delete(id);
+    }
+  }
+
+  // Limite de cantidad
+  while (jobs.size > MAX_JOBS) {
+    const oldestKey = jobs.keys().next().value;
+    const oldest = jobs.get(oldestKey);
+    if (oldest && ['analyzing', 'downloading', 'merging'].includes(oldest.status)) break;
+    if (oldest?.filePath && fs.existsSync(oldest.filePath)) {
+      fs.unlink(oldest.filePath, () => {});
+    }
+    jobs.delete(oldestKey);
+  }
+
+  // Limite de espacio en disco temporal
+  try {
+    const files = fs
+      .readdirSync(TMP_DIR)
+      .map((name) => {
+        const full = path.join(TMP_DIR, name);
+        const stat = fs.statSync(full);
+        return { full, size: stat.size, mtimeMs: stat.mtimeMs };
+      })
+      .sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+    let totalSize = files.reduce((acc, f) => acc + f.size, 0);
+    for (const f of files) {
+      if (totalSize <= MAX_TMP_BYTES) break;
+      const inUse = Array.from(jobs.values()).some(
+        (j) => j.filePath === f.full && ['analyzing', 'downloading', 'merging'].includes(j.status)
+      );
+      if (!inUse) {
+        fs.unlinkSync(f.full);
+        totalSize -= f.size;
+      }
+    }
+  } catch {}
+}
+
+setInterval(cleanupOldJobs, 2 * 60 * 1000).unref();
+
+function buildYtdlpArgs(url, quality, outTemplate, useClientWorkaround = true) {
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--newline',
+    '--concurrent-fragments', '8',
+    '--http-chunk-size', '10M',
+    '--progress-template',
+    'download:NOVADM|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s',
+    '--print', 'after_move:NOVADM_FILE:%(filepath)s',
+    '--print', 'before_dl:NOVADM_META:%(title)s|||%(uploader)s|||%(duration_string)s|||%(extractor_key)s|||%(thumbnail)s',
+    '-o', outTemplate
+  ];
+
+  if (useClientWorkaround && /(youtube\.com|youtu\.be)/i.test(url)) {
+    args.push('--extractor-args', 'youtube:player_client=android,ios,web');
+  }
+
+  if (quality === 'mp3') {
+    args.push('-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '0', url);
+  } else {
+    const maxH = quality === '1080' ? 1080 : quality === '480' ? 480 : 720;
+    // Prioriza H.264 (avc1) + AAC (mp4a) para compatibilidad 100% con iPhone 8 Plus y app Fotos
+    const fmt = [
+      `bestvideo[height<=${maxH}][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a]`,
+      `bestvideo[height<=${maxH}][ext=mp4]+bestaudio[ext=m4a]`,
+      `best[height<=${maxH}][ext=mp4]`,
+      `best[ext=mp4]`,
+      'best'
+    ].join('/');
+    args.push('-f', fmt, '--merge-output-format', 'mp4', url);
+  }
+
+  return args;
+}
+
+function parseSizeToBytes(str) {
+  const m = String(str || '').trim().match(/^([\d.]+)\s*(B|KiB|MiB|GiB|KB|MB|GB)$/i);
+  if (!m) return 0;
+  const n = parseFloat(m[1]);
+  const u = m[2].toUpperCase();
+  if (u === 'B') return Math.round(n);
+  if (u === 'KB' || u === 'KIB') return Math.round(n * 1024);
+  if (u === 'MB' || u === 'MIB') return Math.round(n * 1024 * 1024);
+  if (u === 'GB' || u === 'GIB') return Math.round(n * 1024 * 1024 * 1024);
+  return 0;
+}
+
+function runDirectDownload(job, probe) {
+  return new Promise(async (resolve, reject) => {
+    const ext = probe.ext || '';
+    const safeTitle = sanitizeFilename(job.title || probe.title || 'Archivo_NovaDM');
+    const diskFilename = `${job.id}${ext}`;
+    const targetPath = path.join(TMP_DIR, diskFilename);
+
+    job.mode = 'direct';
+    job.title = safeTitle;
+    job.filename = `${safeTitle}${ext}`;
+    job.category = probe.category || getCategoryFromExt(ext, probe.contentType);
+    job.mimeType = probe.contentType || getMimeFromExt(ext);
+    job.totalBytes = probe.totalBytes || 0;
+    job.status = 'downloading';
+    job.connections = toolStatus.aria2c ? 16 : 1;
+    job.stageText = toolStatus.aria2c
+      ? 'Acelerando descarga (16 hilos en servidor)...'
+      : 'Descargando archivo en servidor...';
+    emitJobUpdate(job);
+
+    if (toolStatus.aria2c) {
+      const args = [
+        '-x', '16',
+        '-s', '16',
+        '-k', '1M',
+        '--max-tries=3',
+        '--retry-wait=2',
+        '--file-allocation=none',
+        '--summary-interval=1',
+        '--console-log-level=notice',
+        '--allow-overwrite=true',
+        '-d', TMP_DIR,
+        '-o', diskFilename,
+        probe.finalUrl || job.url
+      ];
+
+      const proc = spawn('aria2c', args);
+      jobProcesses.set(job.id, { kill: () => proc.kill('SIGKILL') });
+
+      let stderr = '';
+      const handleLine = (line) => {
+        // Ejemplo aria2c: [#2089b0 12MiB/50MiB(24%) CN:16 DL:18MiB ETA:2s]
+        const m = line.match(/(\d+(?:\.\d+)?(?:B|KiB|MiB|GiB))\/(\d+(?:\.\d+)?(?:B|KiB|MiB|GiB))\((\d+)%\).*?CN:(\d+).*?DL:([^\s\]]+)(?:.*?ETA:([^\s\]]+))?/);
+        if (m) {
+          job.downloadedBytes = parseSizeToBytes(m[1]);
+          job.totalBytes = parseSizeToBytes(m[2]) || job.totalBytes;
+          job.percent = Math.min(99, parseInt(m[3], 10));
+          job.connections = parseInt(m[4], 10) || 16;
+          job.speed = `${m[5]}/s`;
+          job.eta = m[6] || '';
+          job.stageText = `Acelerando en servidor (${job.connections} hilos • ${job.speed})`;
+          emitJobUpdate(job);
+        }
+      };
+
+      proc.stdout.on('data', (chunk) => {
+        chunk.toString().split(/\r?\n/).forEach(handleLine);
+      });
+      proc.stderr.on('data', (chunk) => {
+        const txt = chunk.toString();
+        stderr += txt;
+        txt.split(/\r?\n/).forEach(handleLine);
+      });
+
+      proc.on('close', (code) => {
+        jobProcesses.delete(job.id);
+        if (job.status === 'cancelled') return reject(new Error('Descarga cancelada'));
+        if (code !== 0 || !fs.existsSync(targetPath)) {
+          return reject(new Error(`Error en acelerador aria2c: ${stderr.slice(0, 220)}`));
+        }
+        const stat = fs.statSync(targetPath);
+        job.filePath = targetPath;
+        job.fileSize = stat.size;
+        job.totalBytes = stat.size;
+        job.downloadedBytes = stat.size;
+        job.percent = 100;
+        job.status = 'ready';
+        job.stageText = 'Listo para guardar en tu iPhone';
+        emitJobUpdate(job);
+        resolve(job);
+      });
+      return;
+    }
+
+    // Fallback en Node puro (util en local sin aria2c)
+    const controller = new AbortController();
+    jobProcesses.set(job.id, { kill: () => controller.abort() });
+
+    try {
+      const res = await fetch(probe.finalUrl || job.url, {
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15'
+        }
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`El servidor remoto respondió HTTP ${res.status}`);
+      }
+
+      const contentLength = parseInt(res.headers.get('content-length') || '0', 10) || job.totalBytes;
+      if (contentLength) job.totalBytes = contentLength;
+
+      const out = fs.createWriteStream(targetPath);
+      const reader = res.body.getReader();
+      let downloaded = 0;
+      let lastTick = Date.now();
+      let lastBytes = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        out.write(Buffer.from(value));
+        downloaded += value.byteLength;
+        const now = Date.now();
+        if (now - lastTick >= 450) {
+          const dt = (now - lastTick) / 1000;
+          const bps = (downloaded - lastBytes) / Math.max(dt, 0.1);
+          job.downloadedBytes = downloaded;
+          job.speed = `${formatBytes(bps)}/s`;
+          if (job.totalBytes > 0) {
+            job.percent = Math.min(99, Math.round((downloaded / job.totalBytes) * 100));
+          }
+          job.stageText = `Descargando (${job.speed})`;
+          emitJobUpdate(job);
+          lastTick = now;
+          lastBytes = downloaded;
+        }
+      }
+
+      await new Promise((r) => out.end(r));
+      jobProcesses.delete(job.id);
+
+      const stat = fs.statSync(targetPath);
+      job.filePath = targetPath;
+      job.fileSize = stat.size;
+      job.totalBytes = stat.size;
+      job.downloadedBytes = stat.size;
+      job.percent = 100;
+      job.status = 'ready';
+      job.stageText = 'Listo para guardar en tu iPhone';
+      emitJobUpdate(job);
+      resolve(job);
+    } catch (err) {
+      jobProcesses.delete(job.id);
+      if (fs.existsSync(targetPath)) fs.unlink(targetPath, () => {});
+      reject(err);
+    }
+  });
+}
+
+function runYtdlpDownload(job, useClientWorkaround = true) {
+  return new Promise((resolve, reject) => {
+    const outTemplate = path.join(TMP_DIR, `${job.id}.%(ext)s`);
+    const args = buildYtdlpArgs(job.url, job.quality, outTemplate, useClientWorkaround);
+
+    job.mode = 'ytdlp';
+    job.connections = 8;
+    job.status = 'analyzing';
+    job.stageText = 'Analizando enlace y preparando aceleración (8 fragmentos)...';
+    emitJobUpdate(job);
+
+    const proc = spawn('yt-dlp', args);
+    jobProcesses.set(job.id, { kill: () => proc.kill('SIGKILL') });
+
+    let stderr = '';
+    let reportedFilePath = '';
+
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+
+      if (trimmed.startsWith('NOVADM_META:')) {
+        const parts = trimmed.slice('NOVADM_META:'.length).split('|||');
+        if (parts[0] && parts[0] !== 'NA' && !job.customTitleProvided) {
+          job.title = sanitizeFilename(parts[0], job.title);
+        }
+        if (parts[1] && parts[1] !== 'NA') job.uploader = parts[1];
+        if (parts[2] && parts[2] !== 'NA') job.duration = parts[2];
+        if (parts[3] && parts[3] !== 'NA') job.extractor = parts[3];
+        if (parts[4] && parts[4] !== 'NA') job.thumbnail = parts[4];
+        job.status = 'downloading';
+        job.stageText = 'Acelerando descarga en servidor (8 fragmentos)...';
+        emitJobUpdate(job);
+        return;
+      }
+
+      if (trimmed.startsWith('NOVADM_FILE:')) {
+        reportedFilePath = trimmed.slice('NOVADM_FILE:'.length).trim();
+        return;
+      }
+
+      if (trimmed.startsWith('NOVADM|')) {
+        const [, pctStr, speedStr, etaStr, dlBytes, totalBytes, estBytes] = trimmed.split('|');
+        const pct = parseFloat((pctStr || '').replace('%', ''));
+        if (!Number.isNaN(pct)) {
+          job.percent = Math.min(96, Math.max(job.percent, Math.round(pct)));
+        }
+        if (speedStr && speedStr !== 'NA' && speedStr !== 'Unknown B/s') {
+          job.speed = speedStr.trim();
+        }
+        if (etaStr && etaStr !== 'NA' && etaStr !== 'Unknown') {
+          job.eta = etaStr.trim();
+        }
+        const dlNum = parseInt(dlBytes, 10);
+        const totNum = parseInt(totalBytes, 10) || parseInt(estBytes, 10);
+        if (!Number.isNaN(dlNum)) job.downloadedBytes = dlNum;
+        if (!Number.isNaN(totNum) && totNum > 0) job.totalBytes = totNum;
+
+        job.status = 'downloading';
+        job.stageText = job.speed
+          ? `Acelerando (${job.connections}x • ${job.speed})`
+          : 'Descargando en servidor...';
+        emitJobUpdate(job);
+        return;
+      }
+
+      if (/\[Merger\]|\[ExtractAudio\]|\[ffmpeg\]/i.test(trimmed)) {
+        job.status = 'merging';
+        job.percent = Math.max(job.percent, 97);
+        job.stageText =
+          job.quality === 'mp3'
+            ? 'Convirtiendo audio a MP3 de alta calidad...'
+            : 'Empaquetando video MP4 compatible con iPhone...';
+        emitJobUpdate(job);
+      }
+    };
+
+    proc.stdout.on('data', (chunk) => {
+      chunk.toString().split(/\r?\n/).forEach(handleLine);
+    });
+    proc.stderr.on('data', (chunk) => {
+      const txt = chunk.toString();
+      stderr += txt;
+      txt.split(/\r?\n/).forEach(handleLine);
+    });
+
+    proc.on('error', (err) => {
+      jobProcesses.delete(job.id);
+      reject(new Error(`No se pudo ejecutar yt-dlp: ${err.message}`));
+    });
+
+    proc.on('close', (code) => {
+      jobProcesses.delete(job.id);
+      if (job.status === 'cancelled') return reject(new Error('Descarga cancelada'));
+
+      let finalPath = reportedFilePath && fs.existsSync(reportedFilePath) ? reportedFilePath : '';
+      if (!finalPath) {
+        const candidates = fs
+          .readdirSync(TMP_DIR)
+          .filter((f) => f.startsWith(job.id) && !f.endsWith('.part') && !f.endsWith('.ytdl'));
+        if (candidates.length > 0) {
+          finalPath = path.join(TMP_DIR, candidates[0]);
+        }
+      }
+
+      if (code !== 0 || !finalPath || !fs.existsSync(finalPath)) {
+        return reject(new Error(stderr.slice(-300).trim() || 'No se pudo descargar el enlace'));
+      }
+
+      const ext = path.extname(finalPath) || (job.quality === 'mp3' ? '.mp3' : '.mp4');
+      const stat = fs.statSync(finalPath);
+      const cleanBase = sanitizeFilename(job.title, 'NovaDM_Video');
+
+      job.filePath = finalPath;
+      job.filename = `${cleanBase}${ext}`;
+      job.fileSize = stat.size;
+      job.totalBytes = stat.size;
+      job.downloadedBytes = stat.size;
+      job.mimeType = getMimeFromExt(ext);
+      job.category = job.quality === 'mp3' ? 'audio' : getCategoryFromExt(ext, job.mimeType);
+      job.percent = 100;
+      job.status = 'ready';
+      job.stageText = 'Listo para guardar en tu iPhone';
+      emitJobUpdate(job);
+      resolve(job);
+    });
+  });
+}
+
+async function createAndRunJob({ url, quality = '720', title = '', source = 'web' }) {
+  cleanupOldJobs();
+  const id = `nova_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const cleanQuality = ['1080', '720', '480', 'mp3', 'direct', 'auto'].includes(String(quality).toLowerCase())
+    ? String(quality).toLowerCase()
+    : '720';
+
+  const job = {
+    id,
+    url,
+    quality: cleanQuality,
+    mode: 'auto',
+    title: sanitizeFilename(title, 'Analizando enlace...'),
+    customTitleProvided: Boolean(title && title.trim()),
+    filename: '',
+    category: cleanQuality === 'mp3' ? 'audio' : 'video',
+    status: 'analyzing',
+    stageText: 'Detectando tipo de enlace...',
+    percent: 4,
+    speed: '',
+    eta: '',
+    downloadedBytes: 0,
+    totalBytes: 0,
+    fileSize: 0,
+    connections: 8,
+    mimeType: 'application/octet-stream',
+    thumbnail: '',
+    uploader: '',
+    duration: '',
+    extractor: '',
+    source,
+    error: null,
+    filePath: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+
+  jobs.set(id, job);
+
+  const promise = (async () => {
+    try {
+      const classification = await classifyUrl(url, cleanQuality);
+      if (classification.mode === 'direct') {
+        await runDirectDownload(job, classification);
+      } else {
+        try {
+          await runYtdlpDownload(job, true);
+        } catch (firstErr) {
+          if (job.status === 'cancelled') throw firstErr;
+          // Reintento limpio sin extractor-args por si el cliente fallo
+          if (/(youtube\.com|youtu\.be)/i.test(url)) {
+            job.stageText = 'Reintentando con perfil alternativo...';
+            job.percent = 10;
+            emitJobUpdate(job);
+            await runYtdlpDownload(job, false);
+          } else {
+            throw firstErr;
+          }
+        }
+      }
+      return job;
+    } catch (err) {
+      if (job.status !== 'cancelled') {
+        job.status = 'error';
+        job.error = err.message || 'Error inesperado al descargar';
+        job.stageText = 'Error en la descarga';
+        emitJobUpdate(job);
+      }
+      throw err;
+    }
+  })();
+
+  job._promise = promise;
+  return job;
+}
+
+function sendFileToIos(res, job) {
+  if (!job.filePath || !fs.existsSync(job.filePath)) {
+    return res.status(404).json({ error: 'El archivo ya expiró en el servidor. Vuelve a descargarlo.' });
+  }
+  const filename = job.filename || `NovaDM_${job.id}${path.extname(job.filePath)}`;
+  const asciiName = asciiFallbackName(filename);
+  const encodedName = encodeURIComponent(filename);
+  const mime = job.mimeType || getMimeFromExt(path.extname(filename));
+
+  res.setHeader('Content-Type', mime);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`
+  );
+  res.setHeader('X-NovaDM-Category', job.category || 'other');
+  res.setHeader('X-NovaDM-Filename', encodedName);
+  res.setHeader('Cache-Control', 'no-store');
+
+  return res.sendFile(job.filePath);
+}
+
+// ==================== ENDPOINTS API ====================
+
+// Salud y estado del acelerador
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, app: 'NovaDM iOS', version: '1.0.0' });
+  res.json({
+    ok: true,
+    app: 'NovaDM iOS',
+    version: '2.0.0',
+    accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
+    tools: toolStatus,
+    uptimeSec: Math.round(process.uptime())
+  });
 });
 
-// 1. Obtener información de un enlace (YouTube, IG, TikTok, etc.)
-app.get('/api/info', (req, res) => {
-  const url = (req.query.url || '').trim();
-  if (!url) return res.status(400).json({ error: 'Falta la URL' });
+// Listar trabajos recientes (incluye descargas lanzadas desde el Atajo de iPhone)
+app.get('/api/jobs', (req, res) => {
+  const list = Array.from(jobs.values())
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 20)
+    .map(publicJobView);
+  res.json({ jobs: list });
+});
+
+// Crear nueva descarga acelerada en segundo plano
+app.post('/api/jobs', async (req, res) => {
+  const rawUrl = req.body?.url || req.query?.url || '';
+  const url = extractUrl(rawUrl);
+  if (!url || !isSafeHttpUrl(url)) {
+    return res.status(400).json({ error: 'Enlace inválido o no permitido.' });
+  }
+
+  const quality = req.body?.quality || req.query?.quality || '720';
+  const title = req.body?.title || '';
+  const source = req.body?.source || 'web';
+
+  const job = await createAndRunJob({ url, quality, title, source });
+  job._promise.catch(() => {}); // El error se reporta en el estado del job
+  res.status(201).json(publicJobView(job));
+});
+
+// Consultar estado puntual de un job (fallback ideal para iOS Safari)
+app.get('/api/jobs/:id', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Descarga no encontrada' });
+  res.json(publicJobView(job));
+});
+
+// Stream SSE en tiempo real para la barra segmentada de NovaDM
+app.get('/api/jobs/:id/events', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Descarga no encontrada' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  if (!jobStreams.has(job.id)) jobStreams.set(job.id, new Set());
+  const set = jobStreams.get(job.id);
+  set.add(res);
+
+  res.write(`data: ${JSON.stringify(publicJobView(job))}\n\n`);
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {}
+  }, 10000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    set.delete(res);
+    if (set.size === 0) jobStreams.delete(job.id);
+  });
+});
+
+// Entregar archivo terminado al iPhone
+app.get('/api/jobs/:id/file', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Descarga no encontrada' });
+  if (job.status !== 'ready') {
+    return res.status(409).json({ error: 'El archivo aún se está preparando', status: job.status });
+  }
+  sendFileToIos(res, job);
+});
+
+// Cancelar o eliminar una descarga
+app.delete('/api/jobs/:id', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Descarga no encontrada' });
+
+  job.status = 'cancelled';
+  job.stageText = 'Cancelada';
+  const runner = jobProcesses.get(job.id);
+  if (runner) {
+    try {
+      runner.kill();
+    } catch {}
+    jobProcesses.delete(job.id);
+  }
+  if (job.filePath && fs.existsSync(job.filePath)) {
+    fs.unlink(job.filePath, () => {});
+  }
+  emitJobUpdate(job);
+  jobs.delete(job.id);
+  res.json({ ok: true });
+});
+
+// ==================== ENDPOINT ESPECIAL PARA ATAJO DE iPHONE ====================
+// Recibe ?url=... (incluso texto + enlace compartido desde YouTube/TikTok/IG/Safari)
+// Descarga acelerado en servidor y devuelve el archivo directo listo para Guardar en Fotos o Archivos
+async function handleDirectShortcut(req, res) {
+  const rawInput = req.query.url || req.body?.url || req.query.text || '';
+  const url = extractUrl(rawInput);
+  if (!url || !isSafeHttpUrl(url)) {
+    return res.status(400).send('No se encontró un enlace válido para descargar.');
+  }
+
+  const format = (req.query.format || req.query.quality || req.body?.quality || '720').toLowerCase();
+  const quality = format === 'mp4' ? '720' : format;
+  const title = req.query.title || '';
+
+  try {
+    const job = await createAndRunJob({ url, quality, title, source: 'shortcut' });
+    await job._promise;
+    return sendFileToIos(res, job);
+  } catch (err) {
+    return res.status(500).send(`NovaDM no pudo descargar este enlace: ${err.message || 'Error desconocido'}`);
+  }
+}
+
+app.get('/api/shortcut', handleDirectShortcut);
+app.post('/api/shortcut', handleDirectShortcut);
+app.get('/api/download', handleDirectShortcut);
+
+// ==================== ANALIZAR ENLACE (/api/info) ====================
+app.get('/api/info', async (req, res) => {
+  const url = extractUrl(req.query.url || '');
+  if (!url || !isSafeHttpUrl(url)) {
+    return res.status(400).json({ error: 'Enlace inválido o vacío.' });
+  }
+
+  const classification = await classifyUrl(url, 'auto');
+  if (classification.mode === 'direct') {
+    return res.json({
+      mode: 'direct',
+      title: classification.title,
+      filename: classification.filename,
+      fileSize: classification.totalBytes,
+      category: classification.category,
+      mimeType: classification.contentType,
+      webpage_url: classification.finalUrl || url,
+      extractor: 'Descarga Directa 16x'
+    });
+  }
 
   const args = ['--dump-json', '--no-playlist', '--no-warnings', url];
-  const proc = spawn('yt-dlp', args);
+  if (/(youtube\.com|youtu\.be)/i.test(url)) {
+    args.unshift('--extractor-args', 'youtube:player_client=android,ios,web');
+  }
 
+  const proc = spawn('yt-dlp', args);
   let stdout = '';
   let stderr = '';
 
   proc.stdout.on('data', (d) => (stdout += d.toString()));
   proc.stderr.on('data', (d) => (stderr += d.toString()));
 
+  proc.on('error', (err) => {
+    res.status(500).json({ error: `yt-dlp no disponible: ${err.message}` });
+  });
+
   proc.on('close', (code) => {
     if (code !== 0 || !stdout.trim()) {
       return res.status(500).json({
         error: 'No se pudo analizar el enlace. Verifica que sea público o válido.',
-        detail: stderr.slice(0, 300)
+        detail: stderr.slice(0, 260)
       });
     }
     try {
       const data = JSON.parse(stdout.trim().split('\n')[0]);
       res.json({
+        mode: 'ytdlp',
         title: data.title || 'Video sin título',
         thumbnail: data.thumbnail || '',
         duration: data.duration_string || '',
@@ -60,22 +984,23 @@ app.get('/api/info', (req, res) => {
         webpage_url: data.webpage_url || url,
         extractor: data.extractor_key || ''
       });
-    } catch (e) {
-      res.status(500).json({ error: 'Error leyendo metadatos del video.' });
+    } catch {
+      res.status(500).json({ error: 'Error leyendo metadatos del enlace.' });
     }
   });
 });
 
-// 2. Buscador integrado para NovaCat (YouTube sin anuncios)
+// ==================== NOVACAT BUSCADOR (/api/search) ====================
 app.get('/api/search', (req, res) => {
   const q = (req.query.q || '').trim();
-  if (!q) return res.status(400).json({ error: 'Escribe algo para buscar' });
+  if (!q) return res.status(400).json({ error: 'Escribe algo para buscar en NovaCat.' });
 
-  const args = ['--flat-playlist', '--dump-json', '--no-warnings', `ytsearch8:${q}`];
+  const args = ['--flat-playlist', '--dump-json', '--no-warnings', `ytsearch10:${q}`];
   const proc = spawn('yt-dlp', args);
 
   let stdout = '';
   proc.stdout.on('data', (d) => (stdout += d.toString()));
+  proc.on('error', () => res.status(500).json({ error: 'Motor NovaCat no disponible.' }));
 
   proc.on('close', (code) => {
     if (code !== 0) return res.status(500).json({ error: 'Error buscando en NovaCat.' });
@@ -104,52 +1029,11 @@ app.get('/api/search', (req, res) => {
   });
 });
 
-// 3. Descarga directa en MP4 (H.264 compatible con iPhone) o MP3
-app.get('/api/download', (req, res) => {
-  const url = (req.query.url || '').trim();
-  const format = (req.query.format || 'mp4').toLowerCase();
-  const customTitle = sanitizeFilename(req.query.title);
-
-  if (!url) return res.status(400).send('Falta la URL');
-
-  const jobId = `novadm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const outTemplate = path.join(TMP_DIR, `${jobId}.%(ext)s`);
-
-  let args = ['--no-playlist', '--no-warnings', '-o', outTemplate];
-
-  if (format === 'mp3') {
-    args.push('-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '0', url);
-  } else {
-    // Prioriza H.264 (avc1) + AAC (mp4a) para que iPhone lo guarde y reproduzca sin fallos
-    args.push(
-      '-f',
-      'bestvideo[vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a]/best[ext=mp4]/best',
-      '--merge-output-format',
-      'mp4',
-      url
-    );
-  }
-
-  const proc = spawn('yt-dlp', args);
-  let stderr = '';
-  proc.stderr.on('data', (d) => (stderr += d.toString()));
-
-  proc.on('close', (code) => {
-    const files = fs.readdirSync(TMP_DIR).filter((f) => f.startsWith(jobId));
-    if (code !== 0 || files.length === 0) {
-      return res.status(500).send(`Error al descargar: ${stderr.slice(0, 250)}`);
-    }
-
-    const filePath = path.join(TMP_DIR, files[0]);
-    const ext = path.extname(files[0]) || (format === 'mp3' ? '.mp3' : '.mp4');
-    const downloadName = `${customTitle}${ext}`;
-
-    res.download(filePath, downloadName, () => {
-      fs.unlink(filePath, () => {});
-    });
-  });
+// Fallback SPA hacia index.html
+app.get('*', (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
 app.listen(PORT, () => {
-  console.log(`NovaDM iOS corriendo en puerto ${PORT}`);
+  console.log(`NovaDM iOS v2.0.0 corriendo en puerto ${PORT} (estáticos: ${PUBLIC_DIR})`);
 });

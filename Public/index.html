@@ -3,27 +3,82 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>NovaDM</title>
+  <title>NovaDM — Gestor de Descargas</title>
 
-  <!-- Configuración PWA para iPhone -->
+  <!-- Configuración PWA para iPhone (iOS 16 / iPhone 8 Plus) -->
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#0b0f19" />
+  <meta name="theme-color" content="#1d63ed" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="NovaDM" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
 
   <style>
     :root {
-      --bg: #0b0f19;
-      --card: #141b2d;
-      --card-border: #222d47;
-      --accent: #3b82f6;
-      --accent-2: #8b5cf6;
+      --bg: #f1f5fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #1d63ed;
+      --primary-hover: #1752c9;
+      --primary-soft: #e8f0fe;
+      --primary-border: #bfdbfe;
+      --cat-bg: #fff7ed;
+      --cat-border: #fed7aa;
+      --cat-text: #c2410c;
+      --cat-accent: #f97316;
+      --success: #16a34a;
+      --success-soft: #dcfce7;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --audio-bg: #fce7f3;
+      --audio-text: #be185d;
+      --video-bg: #dbeafe;
+      --video-text: #1d4ed8;
+      --file-bg: #e0e7ff;
+      --file-text: #4338ca;
+      --seg-empty: #e2e8f0;
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 28px rgba(15, 23, 42, 0.09);
+      --header-bg: rgba(241, 245, 251, 0.9);
+      --overlay: rgba(15, 23, 42, 0.45);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-soft: #1a2540;
+      --border: #24324f;
+      --border-strong: #334568;
       --text: #f1f5f9;
-      --muted: #94a3b8;
-      --success: #10b981;
-      --danger: #ef4444;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --primary-soft: rgba(59, 130, 246, 0.16);
+      --primary-border: rgba(59, 130, 246, 0.45);
+      --cat-bg: rgba(249, 115, 22, 0.13);
+      --cat-border: rgba(249, 115, 22, 0.35);
+      --cat-text: #fb923c;
+      --cat-accent: #f97316;
+      --success: #22c55e;
+      --success-soft: rgba(34, 197, 94, 0.16);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.15);
+      --audio-bg: rgba(236, 72, 153, 0.18);
+      --audio-text: #f472b6;
+      --video-bg: rgba(59, 130, 246, 0.18);
+      --video-text: #60a5fa;
+      --file-bg: rgba(129, 140, 248, 0.18);
+      --file-text: #a5b4fc;
+      --seg-empty: #24324f;
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 10px 32px rgba(0, 0, 0, 0.4);
+      --header-bg: rgba(11, 17, 32, 0.9);
+      --overlay: rgba(2, 6, 23, 0.65);
     }
 
     * {
@@ -38,402 +93,1048 @@
       color: var(--text);
       min-height: 100vh;
       padding-top: env(safe-area-inset-top);
-      padding-bottom: calc(80px + env(safe-area-inset-bottom));
+      padding-bottom: calc(28px + env(safe-area-inset-bottom));
+      transition: background 0.2s ease, color 0.2s ease;
     }
 
-    /* Header */
+    /* ==================== HEADER ==================== */
     header {
       position: sticky;
       top: 0;
-      z-index: 20;
-      background: rgba(11, 15, 25, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--card-border);
-      padding: 14px 18px;
+      z-index: 30;
+      background: var(--header-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 1.15rem;
-      letter-spacing: -0.3px;
+      gap: 11px;
+      min-width: 0;
+      cursor: pointer;
     }
 
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      box-shadow: 0 0 10px var(--accent);
+    .logo-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(29, 99, 237, 0.28);
+      letter-spacing: -0.5px;
     }
 
-    .badge {
-      font-size: 0.72rem;
-      padding: 4px 9px;
-      border-radius: 999px;
-      background: rgba(59, 130, 246, 0.15);
-      color: #60a5fa;
-      border: 1px solid rgba(59, 130, 246, 0.3);
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 1.05rem;
+      line-height: 1.15;
+      letter-spacing: -0.2px;
+      color: var(--text);
+    }
+
+    .brand-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.73rem;
       font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
     }
 
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+
+    .status-pill.online .status-dot {
+      background: #16a34a;
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+    }
+
+    .status-pill.online {
+      color: var(--primary);
+      border-color: var(--primary-border);
+      background: var(--primary-soft);
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* ==================== CONTENEDOR PRINCIPAL ==================== */
     main {
-      max-width: 600px;
+      max-width: 720px;
       margin: 0 auto;
-      padding: 16px;
+      padding: 16px 14px 24px;
     }
 
-    .view { display: none; }
-    .view.active { display: block; animation: fadeIn 0.2s ease; }
+    .view {
+      display: none;
+    }
+    .view.active {
+      display: block;
+      animation: fadeUp 0.18s ease;
+    }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(4px); }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(5px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Tarjetas e Inputs */
+    /* ==================== TARJETA DESCARGADOR (ESTILO ANDROID v2.0) ==================== */
     .card {
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      border-radius: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
       padding: 16px;
-      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 18px;
     }
 
-    .input-group {
+    .url-box {
+      position: relative;
       display: flex;
-      gap: 8px;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-soft);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 4px 6px 4px 12px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
-    input[type="text"], input[type="url"] {
+    .url-box:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
+    }
+
+    .url-box input {
       flex: 1;
-      background: #0b0f19;
-      border: 1px solid var(--card-border);
-      color: var(--text);
-      padding: 13px 14px;
-      border-radius: 13px;
-      font-size: 0.95rem;
-      outline: none;
-    }
-
-    input:focus {
-      border-color: var(--accent);
-    }
-
-    button {
       border: none;
-      border-radius: 13px;
-      padding: 12px 16px;
-      font-weight: 600;
-      font-size: 0.92rem;
-      cursor: pointer;
-      transition: transform 0.1s, opacity 0.2s;
-    }
-
-    button:active { transform: scale(0.97); }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      color: white;
-    }
-
-    .btn-secondary {
-      background: #1e293b;
+      background: transparent;
       color: var(--text);
-      border: 1px solid var(--card-border);
+      font-size: 0.94rem;
+      padding: 10px 4px;
+      outline: none;
+      min-width: 0;
     }
 
-    .btn-mp4 {
-      background: var(--accent);
-      color: #fff;
-      flex: 1;
+    .url-box input::placeholder {
+      color: var(--text-muted);
     }
 
-    .btn-mp3 {
-      background: var(--success);
-      color: #fff;
-      flex: 1;
+    .mini-input-btn {
+      border: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
     }
 
-    /* Barra de carga */
-    .loader-box {
-      display: none;
-      margin-top: 14px;
+    .mini-input-btn:active {
+      transform: scale(0.96);
     }
 
-    .loader-box.show { display: block; }
-
-    .loader-text {
-      font-size: 0.85rem;
-      color: var(--muted);
-      margin-bottom: 8px;
+    /* Pills de calidad (1080p, 720p, 480p, Audio MP3, Directo) */
+    .quality-row {
       display: flex;
-      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 13px 0 14px;
     }
 
-    .progress-track {
-      width: 100%;
-      height: 7px;
-      background: #0b0f19;
+    .q-pill {
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text-muted);
       border-radius: 999px;
-      overflow: hidden;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
     }
 
-    .progress-bar {
-      height: 100%;
-      width: 40%;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--success));
-      border-radius: 999px;
-      animation: slideLoad 1.2s infinite ease-in-out;
+    .q-pill.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
     }
 
-    @keyframes slideLoad {
-      0% { transform: translateX(-100%); }
-      100% { transform: translateX(260%); }
+    .q-pill:active {
+      transform: scale(0.97);
     }
 
-    /* Resultado del video */
-    .preview-card {
-      display: none;
-    }
-    .preview-card.show { display: block; }
-
-    .thumb {
-      width: 100%;
-      aspect-ratio: 16/9;
-      object-fit: cover;
-      border-radius: 12px;
-      background: #000;
-      margin-bottom: 12px;
-    }
-
-    .video-title {
-      font-size: 1rem;
-      font-weight: 700;
-      margin: 0 0 6px 0;
-      line-height: 1.35;
-    }
-
-    .video-meta {
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-bottom: 14px;
-    }
-
-    .dl-actions {
-      display: flex;
+    /* Botones principales lado a lado (Descargar + NovaCat) */
+    .main-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
 
-    /* Alertas */
-    .error-msg {
+    .btn-download {
+      border: none;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      background: var(--primary);
+      color: #ffffff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 14px rgba(29, 99, 237, 0.28);
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .btn-download:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-download:active {
+      transform: scale(0.98);
+    }
+
+    .btn-download:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-novacat {
+      border: 1.5px solid var(--cat-border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      background: var(--cat-bg);
+      color: var(--cat-text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.1s ease;
+    }
+
+    .btn-novacat:active {
+      transform: scale(0.98);
+    }
+
+    .alert-box {
       display: none;
       margin-top: 12px;
       padding: 11px 13px;
       border-radius: 12px;
-      background: rgba(239, 68, 68, 0.14);
-      border: 1px solid rgba(239, 68, 68, 0.35);
-      color: #fca5a5;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      line-height: 1.4;
     }
-    .error-msg.show { display: block; }
+    .alert-box.show { display: block; }
+    .alert-box.error {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid rgba(220, 38, 38, 0.25);
+    }
+    .alert-box.info {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid var(--primary-border);
+    }
 
-    /* Lista NovaCat e Historial */
-    .list-item {
+    /* ==================== CABECERA DE LISTA + FILTROS ==================== */
+    .list-header {
       display: flex;
-      gap: 12px;
-      padding: 12px;
-      background: var(--card);
-      border: 1px solid var(--card-border);
-      border-radius: 15px;
-      margin-bottom: 10px;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 6px 2px 12px;
     }
 
-    .list-thumb {
-      width: 96px;
-      height: 60px;
-      border-radius: 10px;
-      object-fit: cover;
-      background: #000;
-      flex-shrink: 0;
+    .list-header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: -0.2px;
     }
 
-    .list-info {
-      flex: 1;
-      min-width: 0;
+    .filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
     }
+    .filter-pills::-webkit-scrollbar { display: none; }
 
-    .list-title {
-      font-size: 0.88rem;
+    .f-pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 0.8rem;
       font-weight: 600;
-      margin: 0 0 4px 0;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .f-pill.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .toolbar-mini {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .speed-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--cat-text);
+      background: var(--cat-bg);
+      border: 1px solid var(--cat-border);
+      padding: 5px 10px;
+      border-radius: 999px;
+    }
+
+    .clear-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+
+    /* ==================== TARJETA DE DESCARGA (BARRA SEGMENTADA NOVADM) ==================== */
+    .dl-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 15px 16px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .dl-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+
+    .dl-name {
+      font-size: 0.94rem;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--text);
+      word-break: break-word;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
 
-    .list-sub {
-      font-size: 0.76rem;
-      color: var(--muted);
+    .dl-remove {
+      border: none;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 0.85rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dl-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 11px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .cat-tag {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+    .cat-tag.audio { background: var(--audio-bg); color: var(--audio-text); }
+    .cat-tag.video { background: var(--video-bg); color: var(--video-text); }
+    .cat-tag.file { background: var(--file-bg); color: var(--file-text); }
+    .cat-tag.shortcut { background: var(--cat-bg); color: var(--cat-text); border: 1px solid var(--cat-border); }
+
+    /* Barra segmentada estilo IDM / NovaDM Android v2.0.0 */
+    .seg-bar {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 5px;
+      margin-bottom: 11px;
+    }
+
+    .seg {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--seg-empty);
+      transition: background 0.25s ease;
+    }
+
+    .seg.active {
+      background: var(--primary);
+    }
+
+    .seg.pulse {
+      background: var(--primary);
+      animation: segPulse 0.9s infinite ease-in-out;
+    }
+
+    .seg.done {
+      background: var(--success);
+    }
+
+    .seg.err {
+      background: var(--danger);
+    }
+
+    @keyframes segPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .dl-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .dl-status-line {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .dl-status-line.saved { color: var(--success); }
+    .dl-status-line.error { color: var(--danger); }
+
+    .dl-btn-save {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      background: var(--success);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.84rem;
+      padding: 9px 15px;
+      border-radius: 11px;
+      box-shadow: 0 3px 10px rgba(22, 163, 74, 0.26);
+      border: none;
+      cursor: pointer;
+    }
+
+    .dl-btn-save.pulse-btn {
+      animation: btnGlow 1.6s infinite ease-in-out;
+    }
+
+    @keyframes btnGlow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+
+    .dl-btn-retry {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid var(--primary-border);
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: 18px;
+      color: var(--text-muted);
+    }
+    .empty-state .emoji { font-size: 2rem; margin-bottom: 8px; }
+    .empty-state p { margin: 4px 0 0; font-size: 0.86rem; }
+
+    /* ==================== NOVACAT VIEW ==================== */
+    .novacat-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--cat-bg);
+      border: 1.5px solid var(--cat-border);
+      border-radius: 18px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+
+    .beta-pill {
+      background: var(--cat-accent);
+      color: #ffffff;
+      font-size: 0.68rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+    }
+
+    .cat-item {
+      display: flex;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 11px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .cat-thumb-wrap {
+      position: relative;
+      width: 112px;
+      height: 70px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0f172a;
+    }
+
+    .cat-thumb {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .cat-dur {
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 5px;
+    }
+
+    .cat-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .cat-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      margin: 0 0 4px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .cat-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
       margin-bottom: 8px;
     }
 
-    .mini-btns {
+    .cat-btns {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
     }
 
-    .mini-btns button {
-      padding: 6px 10px;
-      font-size: 0.76rem;
+    .cat-btns button {
+      border: none;
       border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
     }
 
-    .section-header {
-      display: flex;
-      justify-content: space-between;
+    .cat-btn-720 { background: var(--primary); color: #fff; }
+    .cat-btn-1080 { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border) !important; }
+    .cat-btn-mp3 { background: var(--audio-bg); color: var(--audio-text); }
+
+    /* ==================== VISTA ATAJO DE iPHONE ==================== */
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .step-num {
+      display: inline-flex;
       align-items: center;
-      margin: 18px 2px 10px;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 800;
+      margin-right: 8px;
     }
 
-    .section-header h3 {
-      margin: 0;
-      font-size: 0.95rem;
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .link-clear {
-      background: none;
-      color: var(--muted);
-      padding: 4px 8px;
-      font-size: 0.8rem;
-    }
-
-    /* Barra de navegación inferior estilo iOS */
-    nav.tabbar {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 30;
-      background: rgba(11, 15, 25, 0.92);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-top: 1px solid var(--card-border);
+    .code-copy {
       display: flex;
-      justify-content: space-around;
-      padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      word-break: break-all;
+      margin-top: 8px;
     }
 
-    .tab-btn {
-      background: none;
-      color: var(--muted);
+    /* ==================== DRAWER LATERAL DERECHO (EXACTO A ANDROID v2.0.0) ==================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--overlay);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    aside.drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 60;
+      width: min(82vw, 310px);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+      transform: translateX(105%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
       display: flex;
       flex-direction: column;
+      overflow-y: auto;
+    }
+
+    aside.drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-head {
+      display: flex;
       align-items: center;
-      gap: 4px;
-      font-size: 0.75rem;
-      padding: 4px 18px;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
     }
 
-    .tab-btn.active {
-      color: var(--accent);
+    .drawer-section {
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      color: var(--text-muted);
+      margin: 14px 8px 8px;
+      text-transform: uppercase;
     }
 
-    .tab-icon {
-      font-size: 1.25rem;
-      line-height: 1;
+    .drawer-item {
+      width: 100%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      border-radius: 13px;
+      padding: 11px 12px;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .drawer-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .drawer-item.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .drawer-item.cat-highlight {
+      background: var(--cat-bg);
+      border-color: var(--cat-border);
+      color: var(--cat-text);
+    }
+
+    .count-pill {
+      min-width: 24px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .drawer-item.active .count-pill {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 90;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
   </style>
 </head>
 <body>
+  <!-- HEADER -->
   <header>
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <span>NovaDM</span>
+    <div class="brand" id="brandHome">
+      <div class="logo-badge">N</div>
+      <div class="brand-text">
+        <div class="brand-title">NovaDM</div>
+        <div class="brand-sub" id="headerSub">Todas las descargas</div>
+      </div>
     </div>
-    <span class="badge">iOS PWA</span>
+
+    <div class="header-actions">
+      <button class="status-pill" id="serverStatusPill" title="Estado del servidor">
+        <span class="status-dot"></span>
+        <span id="serverStatusText">Conectando</span>
+      </button>
+      <button class="icon-btn" id="btnTheme" title="Cambiar tema">🌙</button>
+      <button class="icon-btn" id="btnDrawer" title="Menú">☰</button>
+    </div>
   </header>
 
   <main>
-    <!-- VISTA 1: DESCARGADOR -->
-    <section id="view-download" class="view active">
+    <!-- ==================== VISTA 1: TODAS LAS DESCARGAS ==================== -->
+    <section id="view-downloads" class="view active">
       <div class="card">
-        <div class="input-group">
-          <input id="urlInput" type="url" placeholder="Pega enlace de YouTube, IG, TikTok..." autocomplete="off" />
-          <button id="btnAnalyze" class="btn-primary">Analizar</button>
+        <div class="url-box">
+          <input
+            id="urlInput"
+            type="url"
+            inputmode="url"
+            placeholder="Pega enlace de YouTube, YT Music, Facebook, web..."
+            autocomplete="off"
+          />
+          <button id="btnPaste" class="mini-input-btn" type="button">Pegar</button>
         </div>
 
-        <div id="dlError" class="error-msg"></div>
+        <div class="quality-row" id="qualityRow">
+          <button class="q-pill" data-q="1080" type="button">1080p</button>
+          <button class="q-pill active" data-q="720" type="button">720p</button>
+          <button class="q-pill" data-q="480" type="button">480p</button>
+          <button class="q-pill" data-q="mp3" type="button">🎵 Audio MP3</button>
+          <button class="q-pill" data-q="direct" type="button">⚡ Archivo directo</button>
+        </div>
 
-        <div id="dlLoader" class="loader-box">
-          <div class="loader-text">
-            <span id="dlLoaderMsg">Analizando enlace...</span>
-            <span>Espere</span>
-          </div>
-          <div class="progress-track"><div class="progress-bar"></div></div>
+        <div class="main-actions">
+          <button id="btnDownload" class="btn-download" type="button">
+            <span>↓</span>
+            <span>Descargar</span>
+          </button>
+          <button id="btnOpenNovaCat" class="btn-novacat" type="button">
+            <span>🐱</span>
+            <span>NovaCat</span>
+          </button>
+        </div>
+
+        <div id="dlAlert" class="alert-box"></div>
+      </div>
+
+      <div class="list-header">
+        <h2 id="listHeading">Todas las descargas</h2>
+        <div class="filter-pills" id="filterPills">
+          <button class="f-pill active" data-filter="all" type="button">Todas</button>
+          <button class="f-pill" data-filter="video" type="button">🎬 Videos</button>
+          <button class="f-pill" data-filter="audio" type="button">🎵 Música</button>
+          <button class="f-pill" data-filter="file" type="button">📦 Archivos</button>
         </div>
       </div>
 
-      <div id="previewCard" class="card preview-card">
-        <img id="prevThumb" class="thumb" src="" alt="Miniatura" />
-        <h2 id="prevTitle" class="video-title"></h2>
-        <div id="prevMeta" class="video-meta"></div>
-        <div class="dl-actions">
-          <button id="btnDownloadMp4" class="btn-mp4">⬇ Video MP4</button>
-          <button id="btnDownloadMp3" class="btn-mp3">🎵 Audio MP3</button>
-        </div>
+      <div class="toolbar-mini">
+        <span class="speed-chip" id="accelBadge">⚡ Acelerado 16x • iOS</span>
+        <button id="btnClearList" class="clear-btn" type="button">Limpiar historial</button>
       </div>
 
-      <div class="section-header">
-        <h3>Historial reciente</h3>
-        <button id="btnClearHistory" class="link-clear">Limpiar</button>
-      </div>
-      <div id="historyList"></div>
+      <div id="downloadsList"></div>
     </section>
 
-    <!-- VISTA 2: NOVACAT -->
+    <!-- ==================== VISTA 2: NAVEGADOR NOVACAT ==================== -->
     <section id="view-novacat" class="view">
-      <div class="card">
-        <div class="input-group">
-          <input id="searchInput" type="text" placeholder="Buscar videos o música en NovaCat..." autocomplete="off" />
-          <button id="btnSearch" class="btn-primary">Buscar</button>
-        </div>
-
-        <div id="catError" class="error-msg"></div>
-
-        <div id="catLoader" class="loader-box">
-          <div class="loader-text">
-            <span>Buscando en NovaCat sin anuncios...</span>
+      <div class="novacat-banner">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:1.45rem;">🐱</span>
+          <div>
+            <div style="font-weight:800;font-size:0.98rem;color:var(--cat-text);display:flex;align-items:center;gap:7px;">
+              <span>Navegador NovaCat</span>
+              <span class="beta-pill">BETA</span>
+            </div>
+            <div style="font-size:0.78rem;color:var(--text-muted);">Busca y descarga de YouTube sin anuncios</div>
           </div>
-          <div class="progress-track"><div class="progress-bar"></div></div>
+        </div>
+        <button id="btnBackDownloads" class="f-pill" type="button">← Volver</button>
+      </div>
+
+      <div class="card">
+        <div class="url-box" style="margin-bottom:12px;">
+          <input
+            id="catSearchInput"
+            type="text"
+            placeholder="Buscar videos, canciones o canales..."
+            autocomplete="off"
+          />
+          <button id="btnCatSearch" class="btn-download" style="padding:9px 15px;font-size:0.86rem;border-radius:10px;" type="button">Buscar</button>
+        </div>
+        <div id="catAlert" class="alert-box"></div>
+      </div>
+
+      <div id="catResultsList"></div>
+    </section>
+
+    <!-- ==================== VISTA 3: ATAJO DE iPHONE ==================== -->
+    <section id="view-shortcut" class="view">
+      <div class="card" style="background:var(--primary-soft);border-color:var(--primary-border);">
+        <div style="font-weight:800;font-size:1rem;color:var(--primary);margin-bottom:5px;">
+          ⚡ Compartir → Atajo NovaDM → Descarga automática
+        </div>
+        <div style="font-size:0.84rem;color:var(--text);line-height:1.45;">
+          Configura el Atajo una sola vez en tu iPhone 8 Plus y podrás descargar desde YouTube, TikTok, Instagram o Safari con 2 toques, directo a <strong>Fotos</strong> o <strong>Archivos</strong>.
         </div>
       </div>
 
-      <div id="searchResults"></div>
+      <div class="step-card">
+        <div style="font-weight:700;font-size:0.92rem;margin-bottom:4px;">
+          <span class="step-num">1</span>URL directa del servidor para tu Atajo
+        </div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">
+          Copia esta dirección base para usarla en la acción <em>Obtener contenido de URL</em>:
+        </div>
+        <div class="code-copy">
+          <span id="shortcutEndpointText"></span>
+          <button id="btnCopyEndpoint" class="dl-btn-retry" type="button">Copiar</button>
+        </div>
+      </div>
+
+      <div class="step-card">
+        <div style="font-weight:700;font-size:0.92rem;margin-bottom:6px;">
+          <span class="step-num">2</span>Acciones del Atajo en iPhone 8 Plus (iOS 16)
+        </div>
+        <ol style="margin:0;padding-left:20px;font-size:0.84rem;line-height:1.65;color:var(--text);">
+          <li>Activa <strong>Mostrar en la hoja para compartir</strong> (Recibir: <em>URLs, Texto, Páginas web de Safari</em>).</li>
+          <li><strong>Obtener URLs de</strong> → <em>Entrada del atajo</em>.</li>
+          <li><strong>Codificar URL</strong> → <em>URLs</em> (modo Codificar).</li>
+          <li><strong>Mostrar notificación</strong> → <em>"Descargando con NovaDM..."</em>.</li>
+          <li><strong>Obtener contenido de URL</strong> → <code>[tu-url]/api/shortcut?url=[URL codificada]&amp;quality=720</code>.</li>
+          <li><strong>Guardar en álbum de fotos</strong> (videos) o <strong>Guardar archivo</strong> (MP3/archivos).</li>
+        </ol>
+      </div>
+
+      <div class="step-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="font-weight:700;font-size:0.92rem;">Estado del motor en Render</div>
+            <div id="healthDetail" style="font-size:0.8rem;color:var(--text-muted);margin-top:3px;">Verificando...</div>
+          </div>
+          <button id="btnPingServer" class="dl-btn-retry" type="button">Probar ahora</button>
+        </div>
+      </div>
     </section>
   </main>
 
-  <nav class="tabbar">
-    <button class="tab-btn active" data-tab="download">
-      <span class="tab-icon">⬇</span>
-      <span>Descargas</span>
+  <!-- ==================== DRAWER LATERAL DERECHO ==================== -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <div class="brand">
+        <div class="logo-badge">N</div>
+        <div>
+          <div class="brand-title">NovaDM</div>
+          <div class="brand-sub">iOS v2.0.0</div>
+        </div>
+      </div>
+      <button class="icon-btn" id="btnCloseDrawer" type="button">✕</button>
+    </div>
+
+    <div class="drawer-section">Descargas</div>
+    <button class="drawer-item active" data-nav="downloads" data-filter="all" type="button">
+      <span class="drawer-item-left"><span>📥</span><span>Todas las descargas</span></span>
+      <span class="count-pill" id="cntAll">0</span>
     </button>
-    <button class="tab-btn" data-tab="novacat">
-      <span class="tab-icon">🐱</span>
-      <span>NovaCat</span>
+    <button class="drawer-item" data-nav="downloads" data-filter="video" type="button">
+      <span class="drawer-item-left"><span>🎬</span><span>Videos</span></span>
+      <span class="count-pill" id="cntVideo">0</span>
     </button>
-  </nav>
+    <button class="drawer-item" data-nav="downloads" data-filter="audio" type="button">
+      <span class="drawer-item-left"><span>🎵</span><span>Música</span></span>
+      <span class="count-pill" id="cntAudio">0</span>
+    </button>
+    <button class="drawer-item" data-nav="downloads" data-filter="file" type="button">
+      <span class="drawer-item-left"><span>📦</span><span>Archivos</span></span>
+      <span class="count-pill" id="cntFile">0</span>
+    </button>
+
+    <div class="drawer-section">Herramientas</div>
+    <button class="drawer-item cat-highlight" data-nav="novacat" type="button">
+      <span class="drawer-item-left"><span>🐱</span><span>Navegador NovaCat</span></span>
+      <span class="beta-pill">BETA</span>
+    </button>
+    <button class="drawer-item" data-nav="shortcut" type="button">
+      <span class="drawer-item-left"><span>⚡</span><span>Atajo de iPhone</span></span>
+      <span class="count-pill" style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary-border);">iOS</span>
+    </button>
+
+    <div class="drawer-section">Sistema</div>
+    <button class="drawer-item" id="btnDrawerTheme" type="button">
+      <span class="drawer-item-left"><span id="drawerThemeIcon">🌙</span><span id="drawerThemeLabel">Modo Oscuro</span></span>
+    </button>
+    <button class="drawer-item" id="btnDrawerWake" type="button">
+      <span class="drawer-item-left"><span>🟢</span><span>Despertar servidor</span></span>
+    </button>
+  </aside>
+
+  <div class="toast" id="toast"></div>
 
   <script>
     // Registrar Service Worker
@@ -441,13 +1142,16 @@
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
 
-    // Estado persistente en localStorage
-    const STORAGE_KEY = 'novadm_ios_state_v1';
+    const STORAGE_KEY = 'novadm_ios_v2_state';
+    const activeStreams = new Map();
+    const activePollers = new Map();
+
     let state = {
-      activeTab: 'download',
-      lastUrl: '',
-      currentVideo: null,
-      history: [],
+      theme: 'light',
+      quality: '720',
+      filter: 'all',
+      view: 'downloads',
+      items: [], // descargas activas + historial
       catQuery: '',
       catResults: []
     };
@@ -459,230 +1163,618 @@
 
     function saveState() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            theme: state.theme,
+            quality: state.quality,
+            filter: state.filter,
+            items: state.items.slice(0, 30),
+            catQuery: state.catQuery,
+            catResults: state.catResults.slice(0, 10)
+          })
+        );
       } catch {}
     }
 
-    // Elementos DOM
-    const urlInput = document.getElementById('urlInput');
-    const btnAnalyze = document.getElementById('btnAnalyze');
-    const dlLoader = document.getElementById('dlLoader');
-    const dlLoaderMsg = document.getElementById('dlLoaderMsg');
-    const dlError = document.getElementById('dlError');
-    const previewCard = document.getElementById('previewCard');
-    const prevThumb = document.getElementById('prevThumb');
-    const prevTitle = document.getElementById('prevTitle');
-    const prevMeta = document.getElementById('prevMeta');
-    const btnDownloadMp4 = document.getElementById('btnDownloadMp4');
-    const btnDownloadMp3 = document.getElementById('btnDownloadMp3');
-    const historyList = document.getElementById('historyList');
-    const btnClearHistory = document.getElementById('btnClearHistory');
-
-    const searchInput = document.getElementById('searchInput');
-    const btnSearch = document.getElementById('btnSearch');
-    const catLoader = document.getElementById('catLoader');
-    const catError = document.getElementById('catError');
-    const searchResults = document.getElementById('searchResults');
-
-    // Cambio de pestañas
-    function switchTab(tab) {
-      state.activeTab = tab;
+    // ==================== TEMA CLARO / OSCURO ====================
+    function applyTheme(theme) {
+      state.theme = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', state.theme);
+      document.getElementById('btnTheme').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+      document.getElementById('drawerThemeIcon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+      document.getElementById('drawerThemeLabel').textContent = state.theme === 'dark' ? 'Modo Claro' : 'Modo Oscuro';
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.content = state.theme === 'dark' ? '#0b1120' : '#1d63ed';
       saveState();
-      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.getElementById(`view-${tab}`).classList.add('active');
-      document.querySelector(`.tab-btn[data-tab="${tab}"]`).classList.add('active');
     }
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    // Mostrar preview
-    function renderPreview(video) {
-      if (!video) {
-        previewCard.classList.remove('show');
-        return;
-      }
-      prevThumb.src = video.thumbnail || '';
-      prevTitle.textContent = video.title || 'Sin título';
-      prevMeta.textContent = [video.uploader, video.duration, video.extractor].filter(Boolean).join(' • ');
-      previewCard.classList.add('show');
+    function toggleTheme() {
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark');
     }
 
-    // Historial
-    function addToHistory(video) {
-      state.history = state.history.filter(item => item.webpage_url !== video.webpage_url);
-      state.history.unshift(video);
-      state.history = state.history.slice(0, 15);
-      saveState();
-      renderHistory();
-    }
-
-    function renderHistory() {
-      if (!state.history.length) {
-        historyList.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:18px;">Aún no hay descargas recientes.</div>';
-        return;
-      }
-      historyList.innerHTML = state.history.map((item, idx) => `
-        <div class="list-item">
-          <img class="list-thumb" src="${item.thumbnail || ''}" alt="" />
-          <div class="list-info">
-            <p class="list-title">${escapeHtml(item.title)}</p>
-            <div class="list-sub">${escapeHtml(item.uploader || '')} ${item.duration ? '• ' + escapeHtml(item.duration) : ''}</div>
-            <div class="mini-btns">
-              <button class="btn-mp4" onclick="startDownload(${idx}, 'mp4', 'history')">MP4</button>
-              <button class="btn-mp3" onclick="startDownload(${idx}, 'mp3', 'history')">MP3</button>
-            </div>
-          </div>
-        </div>
-      `).join('');
+    // ==================== TOAST Y UTILIDADES ====================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
     }
 
     function escapeHtml(str) {
-      return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[m]));
     }
 
-    // Analizar URL
-    async function analyzeUrl(targetUrl) {
-      const url = (targetUrl || urlInput.value).trim();
-      if (!url) return;
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      let i = 0;
+      let n = bytes;
+      while (n >= 1024 && i < units.length - 1) {
+        n /= 1024;
+        i++;
+      }
+      return `${n.toFixed(n >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+    }
 
-      urlInput.value = url;
-      state.lastUrl = url;
+    function normalizeCategory(cat) {
+      if (cat === 'video') return 'video';
+      if (cat === 'audio') return 'audio';
+      return 'file';
+    }
+
+    function categoryMeta(cat) {
+      if (cat === 'video') return { label: 'Video', icon: '🎬', cls: 'video' };
+      if (cat === 'audio') return { label: 'Audio', icon: '🎵', cls: 'audio' };
+      if (cat === 'compressed') return { label: 'Comprimidos', icon: '📦', cls: 'file' };
+      if (cat === 'document') return { label: 'Documento', icon: '📄', cls: 'file' };
+      if (cat === 'image') return { label: 'Imagen', icon: '🖼️', cls: 'file' };
+      return { label: 'Archivo', icon: '📦', cls: 'file' };
+    }
+
+    // ==================== NAVEGACIÓN Y DRAWER ====================
+    const drawer = document.getElementById('drawer');
+    const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+    function openDrawer() {
+      drawer.classList.add('open');
+      drawerBackdrop.classList.add('open');
+    }
+    function closeDrawer() {
+      drawer.classList.remove('open');
+      drawerBackdrop.classList.remove('open');
+    }
+
+    function switchView(view, filter = null) {
+      state.view = view;
+      if (filter) state.filter = filter;
+
+      document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+      document.getElementById(`view-${view}`).classList.add('active');
+
+      const sub = document.getElementById('headerSub');
+      if (view === 'novacat') sub.textContent = 'Navegador NovaCat BETA';
+      else if (view === 'shortcut') sub.textContent = 'Atajo para iPhone';
+      else {
+        const names = { all: 'Todas las descargas', video: 'Videos', audio: 'Música', file: 'Archivos' };
+        sub.textContent = names[state.filter] || 'Todas las descargas';
+        document.getElementById('listHeading').textContent = names[state.filter] || 'Todas las descargas';
+      }
+
+      // Resaltar drawer y filtros
+      document.querySelectorAll('.drawer-item[data-nav]').forEach((btn) => {
+        const matchView = btn.dataset.nav === view;
+        const matchFilter = !btn.dataset.filter || btn.dataset.filter === state.filter;
+        btn.classList.toggle('active', matchView && matchFilter && !btn.classList.contains('cat-highlight'));
+      });
+
+      document.querySelectorAll('.f-pill[data-filter]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.filter === state.filter);
+      });
+
+      renderDownloads();
+      closeDrawer();
       saveState();
+    }
 
-      dlError.classList.remove('show');
-      dlLoaderMsg.textContent = 'Analizando enlace...';
-      dlLoader.classList.add('show');
-      btnAnalyze.disabled = true;
+    // ==================== ESTADO DEL SERVIDOR ====================
+    async function checkServerHealth(manual = false) {
+      const pill = document.getElementById('serverStatusPill');
+      const txt = document.getElementById('serverStatusText');
+      const detail = document.getElementById('healthDetail');
+      const accel = document.getElementById('accelBadge');
 
+      if (manual) txt.textContent = 'Probando...';
       try {
-        const res = await fetch(`/api/info?url=${encodeURIComponent(url)}`);
+        const res = await fetch('/api/health', { cache: 'no-store' });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Error analizando el enlace');
+        if (!res.ok || !data.ok) throw new Error();
 
-        state.currentVideo = data;
-        saveState();
-        renderPreview(data);
-        addToHistory(data);
-      } catch (err) {
-        dlError.textContent = err.message;
-        dlError.classList.add('show');
-      } finally {
-        dlLoader.classList.remove('show');
-        btnAnalyze.disabled = false;
+        pill.classList.add('online');
+        txt.textContent = 'En línea';
+        const modeLabel = data.tools?.aria2c ? '⚡ Acelerado 16x • Render' : '⚡ Motor 8x • En línea';
+        accel.textContent = modeLabel;
+        detail.textContent = `NovaDM v${data.version} • yt-dlp ${data.tools?.ytdlp ? 'OK' : 'Off'} • aria2c ${data.tools?.aria2c ? '16x OK' : 'Off'} • ffmpeg ${data.tools?.ffmpeg ? 'OK' : 'Off'}`;
+        if (manual) showToast('Servidor NovaDM listo y en línea');
+      } catch {
+        pill.classList.remove('online');
+        txt.textContent = 'Despertando';
+        detail.textContent = 'Render Free puede tardar 30-45s en despertar tras inactividad.';
+        if (manual) showToast('Despertando servidor en Render...');
       }
     }
 
-    // Descargar archivo
-    function triggerDownload(url, title, format) {
-      dlError.classList.remove('show');
-      dlLoaderMsg.textContent = format === 'mp3' ? 'Convirtiendo a MP3 en el servidor...' : 'Preparando video MP4 para iPhone...';
-      dlLoader.classList.add('show');
-
-      const downloadUrl = `/api/download?url=${encodeURIComponent(url)}&format=${format}&title=${encodeURIComponent(title || 'NovaDM')}`;
-      window.location.href = downloadUrl;
-
-      setTimeout(() => {
-        dlLoader.classList.remove('show');
-      }, 6000);
-    }
-
-    window.startDownload = (idx, format, source) => {
-      const list = source === 'history' ? state.history : state.catResults;
-      const item = list[idx];
-      if (!item) return;
-      const url = item.webpage_url || item.url;
-      switchTab('download');
-      triggerDownload(url, item.title, format);
-    };
-
-    btnAnalyze.addEventListener('click', () => analyzeUrl());
-    urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') analyzeUrl(); });
-
-    btnDownloadMp4.addEventListener('click', () => {
-      if (state.currentVideo) triggerDownload(state.currentVideo.webpage_url, state.currentVideo.title, 'mp4');
-    });
-
-    btnDownloadMp3.addEventListener('click', () => {
-      if (state.currentVideo) triggerDownload(state.currentVideo.webpage_url, state.currentVideo.title, 'mp3');
-    });
-
-    btnClearHistory.addEventListener('click', () => {
-      state.history = [];
-      saveState();
-      renderHistory();
-    });
-
-    // NovaCat Buscador
-    function renderSearchResults() {
-      if (!state.catResults.length) {
-        searchResults.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:24px;">Busca cualquier video o canción en NovaCat.</div>';
+    // ==================== GESTIÓN DE DESCARGAS ====================
+    function setAlert(id, msg, type = 'error') {
+      const el = document.getElementById(id);
+      if (!msg) {
+        el.className = 'alert-box';
+        el.textContent = '';
         return;
       }
-      searchResults.innerHTML = state.catResults.map((item, idx) => `
-        <div class="list-item">
-          <img class="list-thumb" src="${item.thumbnail || ''}" alt="" />
-          <div class="list-info">
-            <p class="list-title">${escapeHtml(item.title)}</p>
-            <div class="list-sub">${escapeHtml(item.uploader || '')} ${item.duration ? '• ' + escapeHtml(item.duration) : ''}</div>
-            <div class="mini-btns">
-              <button class="btn-mp4" onclick="startDownload(${idx}, 'mp4', 'cat')">⬇ MP4</button>
-              <button class="btn-mp3" onclick="startDownload(${idx}, 'mp3', 'cat')">🎵 MP3</button>
+      el.className = `alert-box show ${type}`;
+      el.textContent = msg;
+    }
+
+    function upsertItem(jobData, autoSaveOnReady = false) {
+      const idx = state.items.findIndex((x) => x.id === jobData.id);
+      const prev = idx >= 0 ? state.items[idx] : null;
+      const merged = {
+        ...prev,
+        ...jobData,
+        savedToDevice: prev?.savedToDevice || false,
+        autoSaveOnReady: prev?.autoSaveOnReady || autoSaveOnReady
+      };
+
+      if (idx >= 0) state.items[idx] = merged;
+      else state.items.unshift(merged);
+
+      state.items = state.items.slice(0, 30);
+      saveState();
+      renderDownloads();
+
+      // Si acaba de pasar a ready y venia de auto-descarga, intentamos disparar la descarga al iPhone
+      if (merged.status === 'ready' && prev?.status !== 'ready') {
+        stopWatchingJob(merged.id);
+        if (merged.autoSaveOnReady && !merged.savedToDevice && merged.downloadUrl) {
+          triggerDeviceSave(merged.id, true);
+        }
+      } else if (merged.status === 'error' || merged.status === 'cancelled') {
+        stopWatchingJob(merged.id);
+      }
+    }
+
+    function triggerDeviceSave(jobId, isAuto = false) {
+      const item = state.items.find((x) => x.id === jobId);
+      if (!item || !item.downloadUrl) return;
+
+      const a = document.createElement('a');
+      a.href = item.downloadUrl;
+      a.download = item.filename || 'NovaDM_Archivo';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      if (!isAuto) {
+        item.savedToDevice = true;
+        saveState();
+        renderDownloads();
+        showToast('Descarga enviada a tu iPhone');
+      } else {
+        showToast('¡Listo! Si no baja solo, toca "Guardar en iPhone"');
+      }
+    }
+
+    function stopWatchingJob(jobId) {
+      const es = activeStreams.get(jobId);
+      if (es) {
+        es.close();
+        activeStreams.delete(jobId);
+      }
+      const timer = activePollers.get(jobId);
+      if (timer) {
+        clearInterval(timer);
+        activePollers.delete(jobId);
+      }
+    }
+
+    function watchJob(jobId) {
+      stopWatchingJob(jobId);
+
+      // SSE en tiempo real
+      if (typeof EventSource !== 'undefined') {
+        const es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
+        es.onmessage = (ev) => {
+          try {
+            const job = JSON.parse(ev.data);
+            upsertItem(job);
+          } catch {}
+        };
+        es.onerror = () => {
+          es.close();
+          activeStreams.delete(jobId);
+        };
+        activeStreams.set(jobId, es);
+      }
+
+      // Polling respaldo (ideal para Safari en iOS 16 cuando suspende SSE)
+      const timer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+          if (!res.ok) {
+            stopWatchingJob(jobId);
+            return;
+          }
+          const job = await res.json();
+          upsertItem(job);
+        } catch {}
+      }, 1500);
+      activePollers.set(jobId, timer);
+    }
+
+    async function startNewDownload(rawUrl, qualityOverride = null, titleOverride = '', autoSave = true) {
+      const url = (rawUrl || document.getElementById('urlInput').value).trim();
+      if (!url) {
+        setAlert('dlAlert', 'Pega un enlace de YouTube, TikTok, Instagram, web o archivo directo.');
+        return;
+      }
+
+      const quality = qualityOverride || state.quality || '720';
+      const btn = document.getElementById('btnDownload');
+      btn.disabled = true;
+      setAlert('dlAlert', 'Conectando con el acelerador NovaDM...', 'info');
+
+      try {
+        const res = await fetch('/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, quality, title: titleOverride, source: 'web' })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No se pudo iniciar la descarga');
+
+        setAlert('dlAlert', '');
+        document.getElementById('urlInput').value = '';
+        switchView('downloads', 'all');
+        upsertItem(data, autoSave);
+        watchJob(data.id);
+        showToast('Descarga acelerada iniciada');
+      } catch (err) {
+        setAlert('dlAlert', err.message || 'Error conectando con el servidor.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function removeOrCancelItem(jobId) {
+      const item = state.items.find((x) => x.id === jobId);
+      stopWatchingJob(jobId);
+      if (item && ['analyzing', 'downloading', 'merging', 'ready'].includes(item.status)) {
+        fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      state.items = state.items.filter((x) => x.id !== jobId);
+      saveState();
+      renderDownloads();
+    }
+
+    async function syncServerJobs() {
+      try {
+        const res = await fetch('/api/jobs', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!Array.isArray(data.jobs)) return;
+
+        for (const job of data.jobs) {
+          upsertItem(job, false);
+          if (['analyzing', 'downloading', 'merging'].includes(job.status)) {
+            watchJob(job.id);
+          }
+        }
+      } catch {}
+    }
+
+    function renderSegments(item) {
+      const pct = Math.max(0, Math.min(100, item.percent || 0));
+      const filled = Math.round(pct / 10);
+      const isDone = item.status === 'ready' || item.savedToDevice;
+      const isErr = item.status === 'error';
+      const isActive = ['analyzing', 'downloading', 'merging'].includes(item.status);
+
+      let html = '<div class="seg-bar">';
+      for (let i = 0; i < 10; i++) {
+        let cls = 'seg';
+        if (isErr) cls += i < Math.max(2, filled) ? ' err' : '';
+        else if (isDone) cls += ' done';
+        else if (isActive) {
+          if (i < filled) cls += ' active';
+          else if (i === filled) cls += ' pulse';
+        }
+        html += `<div class="${cls}"></div>`;
+      }
+      html += '</div>';
+      return html;
+    }
+
+    function renderDownloads() {
+      // Actualizar contadores en Drawer
+      const cAll = state.items.length;
+      const cVid = state.items.filter((i) => normalizeCategory(i.category) === 'video').length;
+      const cAud = state.items.filter((i) => normalizeCategory(i.category) === 'audio').length;
+      const cFil = state.items.filter((i) => normalizeCategory(i.category) === 'file').length;
+      document.getElementById('cntAll').textContent = cAll;
+      document.getElementById('cntVideo').textContent = cVid;
+      document.getElementById('cntAudio').textContent = cAud;
+      document.getElementById('cntFile').textContent = cFil;
+
+      const filtered = state.items.filter((item) => {
+        if (state.filter === 'all') return true;
+        return normalizeCategory(item.category) === state.filter;
+      });
+
+      const container = document.getElementById('downloadsList');
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="emoji">📥</div>
+            <strong>Sin descargas en esta categoría</strong>
+            <p>Pega un enlace arriba, busca en NovaCat o comparte desde cualquier app con tu Atajo de iPhone.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map((item) => {
+        const meta = categoryMeta(item.category);
+        const isRunning = ['analyzing', 'downloading', 'merging'].includes(item.status);
+        const isReady = item.status === 'ready';
+        const isErr = item.status === 'error';
+        const sizeLabel = formatBytes(item.fileSize || item.totalBytes);
+        const statusWord = isRunning
+          ? `${item.percent || 0}%`
+          : isReady
+          ? 'Completado'
+          : isErr
+          ? 'Error'
+          : 'Guardado';
+
+        let footerHtml = '';
+        if (isRunning) {
+          footerHtml = `
+            <span class="dl-status-line">${escapeHtml(item.stageText || 'Procesando...')}</span>
+            <button class="dl-btn-retry" style="color:var(--danger);border-color:rgba(220,38,38,0.28);background:var(--danger-soft);" onclick="window.__removeItem('${item.id}')">Cancelar</button>
+          `;
+        } else if (isReady && item.downloadUrl) {
+          footerHtml = `
+            <span class="dl-status-line saved">
+              ${item.savedToDevice ? 'Guardado en tu iPhone' : 'Listo en servidor • Toca para guardar'}
+            </span>
+            <a class="dl-btn-save ${item.savedToDevice ? '' : 'pulse-btn'}" href="${item.downloadUrl}" download="${escapeHtml(item.filename || 'NovaDM')}" onclick="window.__markSaved('${item.id}')">
+              ⬇ ${item.savedToDevice ? 'Descargar de nuevo' : 'Guardar en iPhone'}
+            </a>
+          `;
+        } else if (isErr) {
+          footerHtml = `
+            <span class="dl-status-line error">${escapeHtml(item.error || 'No se pudo completar')}</span>
+            <button class="dl-btn-retry" onclick="window.__retryItem('${item.id}')">Reintentar</button>
+          `;
+        } else {
+          footerHtml = `
+            <span class="dl-status-line saved">Guardado: ${escapeHtml(item.filename || item.title)}</span>
+            <button class="dl-btn-retry" onclick="window.__retryItem('${item.id}')">Descargar de nuevo</button>
+          `;
+        }
+
+        return `
+          <div class="dl-card">
+            <div class="dl-top">
+              <div class="dl-name">${meta.icon} ${escapeHtml(item.filename || item.title || item.url)}</div>
+              <button class="dl-remove" title="Eliminar" onclick="window.__removeItem('${item.id}')">✕</button>
+            </div>
+
+            <div class="dl-meta">
+              <span class="cat-tag ${meta.cls}">${meta.label}</span>
+              ${item.source === 'shortcut' ? '<span class="cat-tag shortcut">⚡ Atajo</span>' : ''}
+              <span><strong>${statusWord}</strong></span>
+              ${sizeLabel ? `<span>• ${sizeLabel}</span>` : ''}
+              ${isRunning && item.speed ? `<span>• ${escapeHtml(item.speed)}</span>` : ''}
+              ${isRunning && item.connections ? `<span>• ${item.connections} hilos</span>` : ''}
+            </div>
+
+            ${renderSegments(item)}
+
+            <div class="dl-footer">${footerHtml}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.__removeItem = (id) => removeOrCancelItem(id);
+    window.__markSaved = (id) => {
+      const item = state.items.find((x) => x.id === id);
+      if (item) {
+        item.savedToDevice = true;
+        saveState();
+        setTimeout(renderDownloads, 400);
+      }
+    };
+    window.__retryItem = (id) => {
+      const item = state.items.find((x) => x.id === id);
+      if (!item) return;
+      startNewDownload(item.url, item.quality || '720', item.title || '', true);
+    };
+
+    // ==================== NOVACAT BUSCADOR ====================
+    function renderCatResults() {
+      const el = document.getElementById('catResultsList');
+      if (!state.catResults.length) {
+        el.innerHTML = `
+          <div class="empty-state">
+            <div class="emoji">🐱</div>
+            <strong>Explora con NovaCat</strong>
+            <p>Escribe el nombre de un video o canción arriba para descargarlo directo sin anuncios.</p>
+          </div>
+        `;
+        return;
+      }
+
+      el.innerHTML = state.catResults.map((item, idx) => `
+        <div class="cat-item">
+          <div class="cat-thumb-wrap">
+            <img class="cat-thumb" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />
+            ${item.duration ? `<span class="cat-dur">${escapeHtml(item.duration)}</span>` : ''}
+          </div>
+          <div class="cat-info">
+            <div class="cat-title">${escapeHtml(item.title)}</div>
+            <div class="cat-sub">${escapeHtml(item.uploader || 'YouTube')}</div>
+            <div class="cat-btns">
+              <button class="cat-btn-720" onclick="window.__catDownload(${idx}, '720')">↓ 720p</button>
+              <button class="cat-btn-1080" onclick="window.__catDownload(${idx}, '1080')">1080p</button>
+              <button class="cat-btn-mp3" onclick="window.__catDownload(${idx}, 'mp3')">🎵 MP3</button>
             </div>
           </div>
         </div>
       `).join('');
     }
 
-    async function runSearch() {
-      const q = searchInput.value.trim();
-      if (!q) return;
+    window.__catDownload = (idx, q) => {
+      const item = state.catResults[idx];
+      if (!item) return;
+      startNewDownload(item.url, q, item.title, true);
+    };
 
+    async function runCatSearch() {
+      const q = document.getElementById('catSearchInput').value.trim();
+      if (!q) return;
       state.catQuery = q;
       saveState();
 
-      catError.classList.remove('show');
-      catLoader.classList.add('show');
-      btnSearch.disabled = true;
+      const btn = document.getElementById('btnCatSearch');
+      btn.disabled = true;
+      setAlert('catAlert', 'Buscando en NovaCat sin anuncios...', 'info');
 
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Error en la búsqueda');
+        if (!res.ok) throw new Error(data.error || 'Error buscando en NovaCat');
 
         state.catResults = data.results || [];
         saveState();
-        renderSearchResults();
+        setAlert('catAlert', '');
+        renderCatResults();
       } catch (err) {
-        catError.textContent = err.message;
-        catError.classList.add('show');
+        setAlert('catAlert', err.message, 'error');
       } finally {
-        catLoader.classList.remove('show');
-        btnSearch.disabled = false;
+        btn.disabled = false;
       }
     }
 
-    btnSearch.addEventListener('click', runSearch);
-    searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+    // ==================== EVENTOS UI ====================
+    document.getElementById('btnTheme').addEventListener('click', toggleTheme);
+    document.getElementById('btnDrawerTheme').addEventListener('click', () => {
+      toggleTheme();
+      closeDrawer();
+    });
+    document.getElementById('btnDrawer').addEventListener('click', openDrawer);
+    document.getElementById('btnCloseDrawer').addEventListener('click', closeDrawer);
+    drawerBackdrop.addEventListener('click', closeDrawer);
+    document.getElementById('brandHome').addEventListener('click', () => switchView('downloads', 'all'));
+    document.getElementById('serverStatusPill').addEventListener('click', () => checkServerHealth(true));
+    document.getElementById('btnDrawerWake').addEventListener('click', () => {
+      closeDrawer();
+      checkServerHealth(true);
+    });
+    document.getElementById('btnPingServer').addEventListener('click', () => checkServerHealth(true));
 
-    // Restaurar estado al abrir
-    urlInput.value = state.lastUrl || '';
-    searchInput.value = state.catQuery || '';
-    renderPreview(state.currentVideo);
-    renderHistory();
-    renderSearchResults();
-    switchTab(state.activeTab || 'download');
+    document.querySelectorAll('.q-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.quality = btn.dataset.q;
+        document.querySelectorAll('.q-pill').forEach((b) => b.classList.toggle('active', b === btn));
+        saveState();
+      });
+    });
 
-    // Integración con Atajos de iOS (?url=...)
+    document.querySelectorAll('.f-pill[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => switchView('downloads', btn.dataset.filter));
+    });
+
+    document.querySelectorAll('.drawer-item[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => switchView(btn.dataset.nav, btn.dataset.filter || null));
+    });
+
+    document.getElementById('btnDownload').addEventListener('click', () => startNewDownload());
+    document.getElementById('urlInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') startNewDownload();
+    });
+
+    document.getElementById('btnPaste').addEventListener('click', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          document.getElementById('urlInput').value = text.trim();
+          showToast('Enlace pegado');
+        }
+      } catch {
+        document.getElementById('urlInput').focus();
+        showToast('Mantén pulsado el cuadro y toca Pegar');
+      }
+    });
+
+    document.getElementById('btnOpenNovaCat').addEventListener('click', () => switchView('novacat'));
+    document.getElementById('btnBackDownloads').addEventListener('click', () => switchView('downloads'));
+    document.getElementById('btnCatSearch').addEventListener('click', runCatSearch);
+    document.getElementById('catSearchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') runCatSearch();
+    });
+
+    document.getElementById('btnClearList').addEventListener('click', () => {
+      state.items = state.items.filter((i) => ['analyzing', 'downloading', 'merging'].includes(i.status));
+      saveState();
+      renderDownloads();
+      showToast('Historial limpiado');
+    });
+
+    const shortcutBase = `${window.location.origin}/api/shortcut`;
+    document.getElementById('shortcutEndpointText').textContent = shortcutBase;
+    document.getElementById('btnCopyEndpoint').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(shortcutBase);
+        showToast('Enlace copiado al portapapeles');
+      } catch {
+        showToast('Selecciona y copia el enlace manualmente');
+      }
+    });
+
+    // ==================== INICIALIZACIÓN ====================
+    applyTheme(state.theme);
+    document.querySelectorAll('.q-pill').forEach((b) => {
+      b.classList.toggle('active', b.dataset.q === (state.quality || '720'));
+    });
+    document.getElementById('catSearchInput').value = state.catQuery || '';
+    renderCatResults();
+    switchView('downloads', state.filter || 'all');
+    checkServerHealth(false);
+    syncServerJobs();
+
+    // Integración directa con Atajo de iOS (?url=...&auto=1&q=720)
     const params = new URLSearchParams(window.location.search);
     const sharedUrl = params.get('url');
     if (sharedUrl) {
-      switchTab('download');
-      analyzeUrl(sharedUrl);
-      // Limpia la URL para evitar re-analizar al recargar
+      const qParam = params.get('q') || params.get('quality') || state.quality || '720';
+      const autoParam = params.get('auto') !== '0';
+      document.getElementById('urlInput').value = sharedUrl;
       window.history.replaceState({}, document.title, '/');
+      if (autoParam) {
+        startNewDownload(sharedUrl, qParam, '', true);
+      }
     }
   </script>
 </body>
