@@ -66,12 +66,18 @@ function sanitizeFilename(name, fallback = 'NovaDM_Archivo') {
   return cleaned || fallback;
 }
 
-function asciiFallbackName(name) {
-  return sanitizeFilename(name)
+function asciiFallbackName(filename) {
+  const raw = String(filename || '');
+  const ext = path.extname(raw);
+  const base = ext ? raw.slice(0, -ext.length) : raw;
+  const safeBase = base
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\x20-\x7E]/g, '_')
-    .replace(/"/g, '') || 'NovaDM_Archivo';
+    .replace(/[^a-zA-Z0-9 _-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 55) || 'NovaDM_Archivo';
+  return `${safeBase}${ext}`;
 }
 
 // Extrae la primera URL valida desde texto compartido por apps de iOS
@@ -969,7 +975,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.1.2',
+    version: '2.1.3',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
     instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
