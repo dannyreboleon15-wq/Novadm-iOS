@@ -494,7 +494,12 @@ function getRapidApiConfig() {
   const key = readSecretValue('RAPIDAPI_KEY');
   const host = readSecretValue('RAPIDAPI_HOST') || 'social-download-all-in-one.p.rapidapi.com';
   const endpoint = readSecretValue('RAPIDAPI_ENDPOINT') || '/v1/social/autolink';
-  return { key, host, endpoint };
+  const ytHost = readSecretValue('RAPIDAPI_YT_HOST') || 'youtube-info-download-api.p.rapidapi.com';
+  return { key, host, endpoint, ytHost };
+}
+
+function isYoutubeUrl(url) {
+  return /(youtube\.com|youtu\.be|music\.youtube\.com)/i.test(url);
 }
 
 function isRapidPreferredUrl(url) {
@@ -813,6 +818,116 @@ function pickRapidApiCandidates(medias, requestedQuality = '720') {
       audio: !mediaHasAudio(v) ? bestAudio : null,
       extractMp3: false
     }));
+}
+
+async function runYoutubeRapidApiDownload(job) {
+  const { key, ytHost } = getRapidApiConfig();
+  if (!key) throw new Error('RAPIDAPI_KEY no configurada');
+
+  const fmt = job.quality === 'mp3' ? 'mp3' : (job.quality === '1080' ? '1080' : (job.quality === '480' ? '480' : '720'));
+
+  job.mode = 'rapidapi-yt';
+  job.connections = 1;
+  job.status = 'analyzing';
+  job.percent = 8;
+  job.stageText = 'Preparando video de YouTube en servidor CDN...';
+  emitJobUpdate(job);
+
+  const initUrl = `https://${ytHost}/ajax/download.php?format=${encodeURIComponent(fmt)}&url=${encodeURIComponent(job.url)}&add_info=1`;
+  const initRes = await fetch(initUrl, {
+    method: 'GET',
+    signal: AbortSignal.timeout(20000),
+    headers: {
+      'x-rapidapi-key': key,
+      'x-rapidapi-host': ytHost
+    }
+  });
+
+  const initText = await initRes.text();
+  let initData = null;
+  try {
+    initData = JSON.parse(initText);
+  } catch {
+    throw new Error(`YouTube API respondió HTTP ${initRes.status}`);
+  }
+
+  if (!initRes.ok || initData.success === false) {
+    throw new Error(initData.message || initData.error || `YouTube API HTTP ${initRes.status}`);
+  }
+
+  if (!job.customTitleProvided && (initData.title || initData.info?.title)) {
+    job.title = sanitizeFilename(initData.title || initData.info?.title, job.title);
+  }
+  if (initData.info?.image) job.thumbnail = initData.info.image;
+  job.extractor = 'YouTube CDN';
+
+  let downloadUrl = initData.download_url || '';
+  const progressUrl = initData.progress_url || (initData.id ? `https://${ytHost}/ajax/progress.php?id=${encodeURIComponent(initData.id)}` : '');
+
+  if (!downloadUrl) {
+    if (!progressUrl) throw new Error('YouTube API no devolvió progress_url ni download_url');
+
+    const isRapidProgress = progressUrl.includes(ytHost);
+    for (let attempt = 0; attempt < 45; attempt++) {
+      if (job.status === 'cancelled') throw new Error('Descarga cancelada');
+      await new Promise((r) => setTimeout(r, 1500));
+
+      const headers = isRapidProgress ? { 'x-rapidapi-key': key, 'x-rapidapi-host': ytHost } : {};
+      const pRes = await fetch(progressUrl, { signal: AbortSignal.timeout(15000), headers });
+      const pData = await pRes.json().catch(() => ({}));
+
+      const prog = Number(pData.progress || 0);
+      if (prog > 0) {
+        job.status = 'downloading';
+        job.percent = Math.min(70, Math.max(job.percent, Math.round((prog / 1000) * 70)));
+        job.stageText = `Procesando YouTube en CDN (${Math.min(100, Math.round(prog / 10))}%)...`;
+        emitJobUpdate(job);
+      }
+
+      if (pData.download_url && (prog >= 1000 || pData.success === 1 || pData.success === true)) {
+        downloadUrl = pData.download_url;
+        break;
+      }
+      if (pData.success === false || (pData.text && /error|fail/i.test(String(pData.text)) && !pData.download_url)) {
+        throw new Error(pData.text || pData.message || 'Error procesando video en YouTube CDN');
+      }
+    }
+  }
+
+  if (!downloadUrl) {
+    throw new Error('Tiempo agotado esperando enlace de YouTube CDN');
+  }
+
+  const outExt = fmt === 'mp3' ? 'mp3' : 'mp4';
+  const rawPath = path.join(TMP_DIR, `${job.id}.${outExt}`);
+  job.status = 'downloading';
+  job.percent = Math.max(job.percent, 72);
+  job.stageText = 'Descargando archivo listo desde CDN...';
+  emitJobUpdate(job);
+
+  await fetchToFile(downloadUrl, rawPath, job);
+
+  let finalPath = rawPath;
+  if (outExt === 'mp4') {
+    finalPath = await ensureIosCompatibleMp4(rawPath, job);
+  }
+
+  const ext = path.extname(finalPath) || `.${outExt}`;
+  const stat = fs.statSync(finalPath);
+  const cleanBase = sanitizeFilename(job.title, 'NovaDM_YouTube');
+
+  job.filePath = finalPath;
+  job.filename = `${cleanBase}${ext}`;
+  job.fileSize = stat.size;
+  job.totalBytes = stat.size;
+  job.downloadedBytes = stat.size;
+  job.mimeType = getMimeFromExt(ext);
+  job.category = outExt === 'mp3' ? 'audio' : 'video';
+  job.percent = 100;
+  job.status = 'ready';
+  job.stageText = 'Listo para guardar en tu iPhone';
+  emitJobUpdate(job);
+  return job;
 }
 
 async function runRapidApiDownload(job) {
@@ -1389,7 +1504,42 @@ async function createAndRunJob({ url, quality = '720', title = '', source = 'web
         await runDirectDownload(job, classification);
       } else {
         const hasRapid = Boolean(getRapidApiConfig().key);
-        if (hasRapid && isRapidPreferredUrl(url)) {
+        if (hasRapid && isYoutubeUrl(url)) {
+          const errors = [];
+          let ok = false;
+          try {
+            await runYoutubeRapidApiDownload(job);
+            ok = true;
+          } catch (ytApiErr) {
+            if (job.status === 'cancelled') throw ytApiErr;
+            console.error('[NovaDM YouTube RapidAPI failed]', ytApiErr.message);
+            errors.push(`YT-CDN: ${ytApiErr.message}`);
+          }
+          if (!ok) {
+            try {
+              job.stageText = 'Probando API secundaria...';
+              job.percent = 12;
+              emitJobUpdate(job);
+              await runRapidApiDownload(job);
+              ok = true;
+            } catch (rapidErr) {
+              if (job.status === 'cancelled') throw rapidErr;
+              console.error('[NovaDM RapidAPI failed]', rapidErr.message);
+              errors.push(`AllInOne: ${rapidErr.message}`);
+            }
+          }
+          if (!ok) {
+            try {
+              job.stageText = 'Probando motor alternativo yt-dlp...';
+              job.percent = 15;
+              emitJobUpdate(job);
+              await runYtdlpDownload(job);
+            } catch (ytErr) {
+              errors.push(`yt-dlp: ${ytErr.message}`);
+              throw new Error(errors.join(' | '));
+            }
+          }
+        } else if (hasRapid && isRapidPreferredUrl(url)) {
           try {
             await runRapidApiDownload(job);
           } catch (rapidErr) {
@@ -1460,10 +1610,11 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.3.1',
+    version: '2.4.0',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     rapidApiConfigured: Boolean(getRapidApiConfig().key),
     rapidApiHost: getRapidApiConfig().host,
+    rapidApiYtHost: getRapidApiConfig().ytHost,
     youtubeCookies: hasCookiesConfigured('https://youtube.com'),
     instagramCookies: hasCookiesConfigured('https://instagram.com'),
     proxyConfigured: Boolean(getProxyUrl()),
