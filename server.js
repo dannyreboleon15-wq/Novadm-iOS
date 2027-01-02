@@ -353,6 +353,7 @@ function cleanupOldJobs() {
   try {
     const files = fs
       .readdirSync(TMP_DIR)
+      .filter((name) => name !== 'yt_cookies.txt' && name !== 'ig_cookies.txt')
       .map((name) => {
         const full = path.join(TMP_DIR, name);
         const stat = fs.statSync(full);
@@ -406,24 +407,17 @@ function normalizeCookiesContent(raw, isBase64 = false) {
   return text.length > 20 ? text : '';
 }
 
-// Detecta y prepara una copia escribible de cookies.txt
-// Soporta Hugging Face Spaces Secrets (COOKIES_TXT, YOUTUBE_COOKIES, INSTAGRAM_COOKIES y *_B64)
-// y Render Secret Files (/etc/secrets/cookies.txt)
-function getWritableCookiesPath(targetUrl = '') {
+const cookieSourceHashes = new Map();
+
+function readRawCookiesSource(targetUrl = '') {
   const isInstagram = /instagram\.com/i.test(targetUrl);
-  const writableTarget = path.join(TMP_DIR, isInstagram ? 'ig_cookies.txt' : 'yt_cookies.txt');
 
   // 1. Si es Instagram y hay secreto dedicado de Instagram, priorizarlo
   if (isInstagram) {
     const igB64 = normalizeCookiesContent(readSecretValue('INSTAGRAM_COOKIES_B64'), true);
     const igRaw = normalizeCookiesContent(readSecretValue('INSTAGRAM_COOKIES'), false);
     const igVal = igB64 || igRaw;
-    if (igVal) {
-      try {
-        fs.writeFileSync(writableTarget, igVal, 'utf8');
-        return writableTarget;
-      } catch {}
-    }
+    if (igVal) return igVal;
   }
 
   // 2. Archivos montados en disco (Render / Docker local / HF /run/secrets)
@@ -437,8 +431,7 @@ function getWritableCookiesPath(targetUrl = '') {
   for (const src of fileCandidates) {
     try {
       if (fs.existsSync(src) && fs.statSync(src).size > 20) {
-        fs.copyFileSync(src, writableTarget);
-        return writableTarget;
+        return fs.readFileSync(src, 'utf8');
       }
     } catch {}
   }
@@ -453,15 +446,44 @@ function getWritableCookiesPath(targetUrl = '') {
 
   for (const c of envCandidates) {
     const text = normalizeCookiesContent(c.val, c.b64);
-    if (text) {
-      try {
-        fs.writeFileSync(writableTarget, text, 'utf8');
-        return writableTarget;
-      } catch {}
+    if (text) return text;
+  }
+
+  return '';
+}
+
+// Verificacion de solo lectura para /api/health (NUNCA sobrescribe cookies rotadas en /tmp)
+function hasCookiesConfigured(targetUrl = '') {
+  const raw = readRawCookiesSource(targetUrl);
+  if (!raw) return false;
+  if (/instagram\.com/i.test(targetUrl)) return /instagram\.com/i.test(raw);
+  if (/youtube\.com|youtu\.be/i.test(targetUrl)) return /youtube\.com/i.test(raw);
+  return true;
+}
+
+// Prepara copia escribible SOLO UNA VEZ (o si cambia el secreto fuente) para NO dañar
+// la rotacion automatica de tokens de sesion (__Secure-1PSIDTS) de YouTube
+function getWritableCookiesPath(targetUrl = '') {
+  const isInstagram = /instagram\.com/i.test(targetUrl);
+  const key = isInstagram ? 'ig' : 'yt';
+  const writableTarget = path.join(TMP_DIR, isInstagram ? 'ig_cookies.txt' : 'yt_cookies.txt');
+
+  const raw = readRawCookiesSource(targetUrl);
+  if (!raw) return null;
+
+  const hash = crypto.createHash('sha256').update(raw).digest('hex');
+  const alreadyExists = fs.existsSync(writableTarget) && fs.statSync(writableTarget).size > 20;
+
+  if (!alreadyExists || cookieSourceHashes.get(key) !== hash) {
+    try {
+      fs.writeFileSync(writableTarget, raw, 'utf8');
+      cookieSourceHashes.set(key, hash);
+    } catch {
+      return null;
     }
   }
 
-  return null;
+  return writableTarget;
 }
 
 function getProxyUrl() {
@@ -975,10 +997,10 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.2.0',
+    version: '2.2.1',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
-    youtubeCookies: Boolean(getWritableCookiesPath('https://youtube.com')),
-    instagramCookies: Boolean(getWritableCookiesPath('https://instagram.com')),
+    youtubeCookies: hasCookiesConfigured('https://youtube.com'),
+    instagramCookies: hasCookiesConfigured('https://instagram.com'),
     proxyConfigured: Boolean(getProxyUrl()),
     tools: toolStatus,
     uptimeSec: Math.round(process.uptime())
