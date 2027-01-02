@@ -693,16 +693,43 @@ async function fetchToFile(url, targetPath, job) {
       redirect: 'follow',
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': '*/*'
       }
     });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} descargando media`);
+    if (!res.ok || !res.body) {
+      let host = '';
+      try { host = new URL(url).hostname; } catch {}
+      throw new Error(`HTTP ${res.status} desde ${host || 'CDN'}`);
+    }
+    const contentLength = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+    if (contentLength) job.totalBytes = contentLength;
+
     const out = fs.createWriteStream(targetPath);
     const reader = res.body.getReader();
+    let downloaded = 0;
+    let lastTick = Date.now();
+    let lastBytes = 0;
+
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       out.write(Buffer.from(value));
+      downloaded += value.byteLength;
+      const now = Date.now();
+      if (now - lastTick >= 400) {
+        const dt = (now - lastTick) / 1000;
+        const bps = (downloaded - lastBytes) / Math.max(dt, 0.1);
+        job.downloadedBytes = downloaded;
+        job.speed = `${formatBytes(bps)}/s`;
+        if (job.totalBytes > 0) {
+          job.percent = Math.min(95, Math.max(job.percent, Math.round((downloaded / job.totalBytes) * 100)));
+        }
+        job.stageText = `Descargando (${job.speed})`;
+        emitJobUpdate(job);
+        lastTick = now;
+        lastBytes = downloaded;
+      }
     }
     await new Promise((r) => out.end(r));
     jobProcesses.delete(job.id);
@@ -730,9 +757,67 @@ function runFfmpegArgs(args) {
   });
 }
 
+function pickRapidApiCandidates(medias, requestedQuality = '720') {
+  const valid = medias.filter((m) => m && typeof m.url === 'string' && /^https?:\/\//i.test(m.url));
+  if (!valid.length) return [];
+
+  const audios = valid.filter((m) => {
+    const t = String(m.type || '').toLowerCase();
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    return t === 'audio' || ['mp3', 'm4a', 'aac', 'opus', 'ogg'].includes(ext);
+  });
+
+  if (requestedQuality === 'mp3') {
+    const orderedAudios = [
+      ...audios.filter((a) => String(a.extension || a.ext || '').toLowerCase() === 'mp3'),
+      ...audios.filter((a) => String(a.extension || a.ext || '').toLowerCase() === 'm4a'),
+      ...audios
+    ];
+    const unique = [...new Set([...orderedAudios, ...valid])];
+    return unique.slice(0, 4).map((primary) => ({ primary, audio: null, extractMp3: true }));
+  }
+
+  const maxH = requestedQuality === '1080' ? 1080 : requestedQuality === '480' ? 480 : 720;
+  const videos = valid.filter((m) => {
+    const t = String(m.type || '').toLowerCase();
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    return t === 'video' || ['mp4', 'mov', 'webm', 'mkv'].includes(ext) || (!t && !audios.includes(m));
+  });
+
+  const pool = videos.length ? videos : valid;
+  const bestAudio =
+    audios.find((a) => ['m4a', 'mp4', 'aac'].includes(String(a.extension || a.ext || '').toLowerCase())) ||
+    audios[0] ||
+    null;
+
+  const scoreVideo = (m) => {
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    const qStr = String(m.quality || m.label || '').toLowerCase();
+    const h = parseQualityHeight(m);
+    const withAudio = mediaHasAudio(m);
+    let score = 0;
+    if (withAudio) score += 2500;
+    if (ext === 'mp4') score += 500;
+    if (!/watermark/.test(qStr) || /no[_\s-]?watermark/.test(qStr)) score += 300;
+    if (h > 0 && h <= maxH) score += h;
+    else if (h > maxH) score += Math.max(0, maxH - (h - maxH));
+    else score += 360;
+    return score;
+  };
+
+  return [...pool]
+    .sort((a, b) => scoreVideo(b) - scoreVideo(a))
+    .slice(0, 4)
+    .map((v) => ({
+      primary: v,
+      audio: !mediaHasAudio(v) ? bestAudio : null,
+      extractMp3: false
+    }));
+}
+
 async function runRapidApiDownload(job) {
   job.mode = 'rapidapi';
-  job.connections = toolStatus.aria2c ? 16 : 1;
+  job.connections = 1;
   job.status = 'analyzing';
   job.percent = 8;
   job.stageText = 'Extrayendo enlace directo (API fija)...';
@@ -745,22 +830,41 @@ async function runRapidApiDownload(job) {
   if (info.duration) job.duration = info.duration;
   job.extractor = info.extractor || 'RapidAPI';
 
-  const chosen = pickRapidApiStreams(info.medias, job.quality);
-  if (!chosen || !chosen.primary?.url) {
-    throw new Error('No se encontró un formato descargable compatible.');
+  const candidates = pickRapidApiCandidates(info.medias, job.quality);
+  if (!candidates.length) {
+    throw new Error('RapidAPI no devolvió enlaces descargables.');
   }
 
-  job.status = 'downloading';
-  job.percent = 18;
-  job.stageText = `Acelerando descarga (${job.connections} hilos)...`;
-  emitJobUpdate(job);
+  let chosen = null;
+  let primaryPath = '';
+  let rawExt = 'mp4';
+  let lastDlErr = null;
 
-  const rawExt = String(chosen.primary.extension || chosen.primary.ext || (chosen.extractMp3 ? 'm4a' : 'mp4'))
-    .toLowerCase()
-    .replace(/^\./, '');
-  const primaryPath = path.join(TMP_DIR, `${job.id}_raw.${rawExt || 'mp4'}`);
+  for (const cand of candidates) {
+    rawExt = String(cand.primary.extension || cand.primary.ext || (cand.extractMp3 ? 'm4a' : 'mp4'))
+      .toLowerCase()
+      .replace(/^\./, '');
+    const attemptPath = path.join(TMP_DIR, `${job.id}_raw.${rawExt || 'mp4'}`);
 
-  await downloadUrlToFile(chosen.primary.url, primaryPath, job);
+    job.status = 'downloading';
+    job.percent = 18;
+    job.stageText = 'Descargando video desde API fija...';
+    emitJobUpdate(job);
+
+    try {
+      await fetchToFile(cand.primary.url, attemptPath, job);
+      chosen = cand;
+      primaryPath = attemptPath;
+      break;
+    } catch (e) {
+      lastDlErr = e;
+      console.error('[NovaDM RapidAPI candidate failed]', cand.primary.quality, e.message);
+    }
+  }
+
+  if (!chosen || !primaryPath) {
+    throw new Error(`No se pudo bajar el stream de RapidAPI (${lastDlErr?.message || 'sin stream'})`);
+  }
 
   let finalPath = primaryPath;
   if (chosen.extractMp3) {
@@ -777,7 +881,7 @@ async function runRapidApiDownload(job) {
   } else if (chosen.audio?.url) {
     const audioExt = String(chosen.audio.extension || chosen.audio.ext || 'm4a').toLowerCase().replace(/^\./, '');
     const audioPath = path.join(TMP_DIR, `${job.id}_aud.${audioExt}`);
-    await downloadUrlToFile(chosen.audio.url, audioPath, job);
+    await fetchToFile(chosen.audio.url, audioPath, job);
     const mergedPath = path.join(TMP_DIR, `${job.id}.mp4`);
     job.status = 'merging';
     job.percent = 96;
@@ -1290,10 +1394,15 @@ async function createAndRunJob({ url, quality = '720', title = '', source = 'web
             await runRapidApiDownload(job);
           } catch (rapidErr) {
             if (job.status === 'cancelled') throw rapidErr;
+            console.error('[NovaDM RapidAPI failed]', rapidErr.message);
             job.stageText = 'Probando motor alternativo yt-dlp...';
             job.percent = 10;
             emitJobUpdate(job);
-            await runYtdlpDownload(job);
+            try {
+              await runYtdlpDownload(job);
+            } catch (ytErr) {
+              throw new Error(`RapidAPI: ${rapidErr.message} | yt-dlp: ${ytErr.message}`);
+            }
           }
         } else {
           try {
@@ -1351,7 +1460,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.3.0',
+    version: '2.3.1',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
     rapidApiConfigured: Boolean(getRapidApiConfig().key),
     rapidApiHost: getRapidApiConfig().host,
