@@ -490,6 +490,339 @@ function getProxyUrl() {
   return readSecretValue('PROXY_URL');
 }
 
+function getRapidApiConfig() {
+  const key = readSecretValue('RAPIDAPI_KEY');
+  const host = readSecretValue('RAPIDAPI_HOST') || 'social-download-all-in-one.p.rapidapi.com';
+  const endpoint = readSecretValue('RAPIDAPI_ENDPOINT') || '/v1/social/autolink';
+  return { key, host, endpoint };
+}
+
+function isRapidPreferredUrl(url) {
+  return /(youtube\.com|youtu\.be|music\.youtube\.com|instagram\.com)/i.test(url);
+}
+
+async function fetchRapidApiMedia(url) {
+  const { key, host, endpoint } = getRapidApiConfig();
+  if (!key) throw new Error('RAPIDAPI_KEY no configurada');
+
+  const apiUrl = `https://${host}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+  const res = await fetch(apiUrl, {
+    method: 'POST',
+    signal: AbortSignal.timeout(25000),
+    headers: {
+      'content-type': 'application/json',
+      'x-rapidapi-key': key,
+      'x-rapidapi-host': host
+    },
+    body: JSON.stringify({ url })
+  });
+
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`Respuesta no JSON de RapidAPI (HTTP ${res.status})`);
+  }
+
+  if (!res.ok || json.error === true) {
+    throw new Error(json.message || json.error || `RapidAPI respondió HTTP ${res.status}`);
+  }
+
+  const root = json.data && typeof json.data === 'object' ? json.data : json;
+  const medias = Array.isArray(root.medias) ? root.medias : Array.isArray(json.medias) ? json.medias : [];
+  if (!medias.length) {
+    throw new Error('RapidAPI no devolvió enlaces descargables para esta URL.');
+  }
+
+  const authorObj = root.author;
+  const uploader = typeof authorObj === 'string'
+    ? authorObj
+    : (authorObj?.username || authorObj?.name || authorObj?.nickname || root.channel || '');
+
+  return {
+    title: sanitizeFilename(root.title || root.caption || 'NovaDM_Video'),
+    thumbnail: root.thumbnail || root.picture || '',
+    duration: root.duration ? String(root.duration) : '',
+    uploader: String(uploader || ''),
+    extractor: String(root.source || root.platform || 'RapidAPI'),
+    medias
+  };
+}
+
+function parseQualityHeight(item) {
+  const q = String(item?.quality || item?.label || item?.format || '').toLowerCase();
+  const m = q.match(/(\d{3,4})p/);
+  if (m) return parseInt(m[1], 10);
+  if (item?.height && Number(item.height) > 0) return Number(item.height);
+  if (/\b(hd|full|1080|high)\b/.test(q)) return 720;
+  if (/\b(sd|medium|normal)\b/.test(q)) return 480;
+  return 0;
+}
+
+function mediaHasAudio(item) {
+  if (item?.audioAvailable === false || item?.is_audio === false || item?.hasAudio === false) return false;
+  const q = String(item?.quality || item?.label || '').toLowerCase();
+  if (/no[_\s-]?audio|video[_\s-]?only|muted/.test(q)) return false;
+  return true;
+}
+
+function pickRapidApiStreams(medias, requestedQuality = '720') {
+  const valid = medias.filter((m) => m && typeof m.url === 'string' && /^https?:\/\//i.test(m.url));
+  if (!valid.length) return null;
+
+  const audios = valid.filter((m) => {
+    const t = String(m.type || '').toLowerCase();
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    return t === 'audio' || ['mp3', 'm4a', 'aac', 'opus', 'ogg'].includes(ext);
+  });
+
+  if (requestedQuality === 'mp3') {
+    const bestAudio =
+      audios.find((a) => String(a.extension || a.ext || '').toLowerCase() === 'mp3') ||
+      audios.find((a) => String(a.extension || a.ext || '').toLowerCase() === 'm4a') ||
+      audios[0];
+    if (bestAudio) return { primary: bestAudio, audio: null, extractMp3: true };
+    return { primary: valid[0], audio: null, extractMp3: true };
+  }
+
+  const maxH = requestedQuality === '1080' ? 1080 : requestedQuality === '480' ? 480 : 720;
+  const videos = valid.filter((m) => {
+    const t = String(m.type || '').toLowerCase();
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    return t === 'video' || ['mp4', 'mov', 'webm', 'mkv'].includes(ext) || (!t && !audios.includes(m));
+  });
+
+  const pool = videos.length ? videos : valid;
+
+  const scoreVideo = (m) => {
+    const ext = String(m.extension || m.ext || '').toLowerCase();
+    const qStr = String(m.quality || m.label || '').toLowerCase();
+    const h = parseQualityHeight(m);
+    const withAudio = mediaHasAudio(m);
+    let score = 0;
+    if (withAudio) score += 2000;
+    if (ext === 'mp4') score += 500;
+    if (!/watermark/.test(qStr) || /no[_\s-]?watermark/.test(qStr)) score += 300;
+    if (h > 0 && h <= maxH) score += h;
+    else if (h > maxH) score += Math.max(0, maxH - (h - maxH));
+    else score += 360;
+    return score;
+  };
+
+  const sorted = [...pool].sort((a, b) => scoreVideo(b) - scoreVideo(a));
+  const best = sorted[0];
+
+  // Si el mejor video HD no tiene audio pero hay pista de audio separada, descargar ambos y unir con ffmpeg
+  if (!mediaHasAudio(best) && audios.length > 0) {
+    const bestAudio =
+      audios.find((a) => ['m4a', 'mp4', 'aac'].includes(String(a.extension || a.ext || '').toLowerCase())) ||
+      audios[0];
+    return { primary: best, audio: bestAudio, extractMp3: false };
+  }
+
+  return { primary: best, audio: null, extractMp3: false };
+}
+
+function downloadUrlToFile(url, targetPath, job) {
+  return new Promise(async (resolve, reject) => {
+    const dir = path.dirname(targetPath);
+    const baseName = path.basename(targetPath);
+
+    if (toolStatus.aria2c) {
+      const args = [
+        '-x', '16',
+        '-s', '16',
+        '-k', '1M',
+        '--max-tries=3',
+        '--retry-wait=1',
+        '--file-allocation=none',
+        '--summary-interval=1',
+        '--allow-overwrite=true',
+        '--user-agent=Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15',
+        '-d', dir,
+        '-o', baseName,
+        url
+      ];
+
+      const proc = spawn('aria2c', args);
+      jobProcesses.set(job.id, { kill: () => proc.kill('SIGKILL') });
+
+      let stderr = '';
+      const onLine = (line) => {
+        const m = line.match(/(\d+(?:\.\d+)?(?:B|KiB|MiB|GiB))\/(\d+(?:\.\d+)?(?:B|KiB|MiB|GiB))\((\d+)%\).*?CN:(\d+).*?DL:([^\s\]]+)/);
+        if (m) {
+          job.downloadedBytes = parseSizeToBytes(m[1]);
+          job.totalBytes = parseSizeToBytes(m[2]) || job.totalBytes;
+          job.percent = Math.min(95, Math.max(job.percent, parseInt(m[3], 10)));
+          job.connections = parseInt(m[4], 10) || 16;
+          job.speed = `${m[5]}/s`;
+          job.stageText = `Acelerando (${job.connections} hilos • ${job.speed})`;
+          emitJobUpdate(job);
+        }
+      };
+
+      proc.stdout.on('data', (d) => d.toString().split(/\r?\n/).forEach(onLine));
+      proc.stderr.on('data', (d) => {
+        const t = d.toString();
+        stderr += t;
+        t.split(/\r?\n/).forEach(onLine);
+      });
+
+      proc.on('close', (code) => {
+        jobProcesses.delete(job.id);
+        if (job.status === 'cancelled') return reject(new Error('Descarga cancelada'));
+        if (code === 0 && fs.existsSync(targetPath) && fs.statSync(targetPath).size > 500) {
+          return resolve(targetPath);
+        }
+        // Fallback a fetch si aria2c fallo por algun header especial
+        fetchToFile(url, targetPath, job).then(resolve).catch(() => reject(new Error(`Error descargando stream: ${stderr.slice(0, 180)}`)));
+      });
+      return;
+    }
+
+    fetchToFile(url, targetPath, job).then(resolve).catch(reject);
+  });
+}
+
+async function fetchToFile(url, targetPath, job) {
+  const controller = new AbortController();
+  jobProcesses.set(job.id, { kill: () => controller.abort() });
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15'
+      }
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} descargando media`);
+    const out = fs.createWriteStream(targetPath);
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      out.write(Buffer.from(value));
+    }
+    await new Promise((r) => out.end(r));
+    jobProcesses.delete(job.id);
+    if (!fs.existsSync(targetPath) || fs.statSync(targetPath).size < 500) {
+      throw new Error('Archivo descargado vacío');
+    }
+    return targetPath;
+  } catch (err) {
+    jobProcesses.delete(job.id);
+    if (fs.existsSync(targetPath)) fs.unlink(targetPath, () => {});
+    throw err;
+  }
+}
+
+function runFfmpegArgs(args) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn('ffmpeg', args);
+    let stderr = '';
+    ff.stderr.on('data', (d) => (stderr += d.toString()));
+    ff.on('error', reject);
+    ff.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr.slice(-220) || 'Error en ffmpeg'));
+    });
+  });
+}
+
+async function runRapidApiDownload(job) {
+  job.mode = 'rapidapi';
+  job.connections = toolStatus.aria2c ? 16 : 1;
+  job.status = 'analyzing';
+  job.percent = 8;
+  job.stageText = 'Extrayendo enlace directo (API fija)...';
+  emitJobUpdate(job);
+
+  const info = await fetchRapidApiMedia(job.url);
+  if (!job.customTitleProvided && info.title) job.title = info.title;
+  if (info.thumbnail) job.thumbnail = info.thumbnail;
+  if (info.uploader) job.uploader = info.uploader;
+  if (info.duration) job.duration = info.duration;
+  job.extractor = info.extractor || 'RapidAPI';
+
+  const chosen = pickRapidApiStreams(info.medias, job.quality);
+  if (!chosen || !chosen.primary?.url) {
+    throw new Error('No se encontró un formato descargable compatible.');
+  }
+
+  job.status = 'downloading';
+  job.percent = 18;
+  job.stageText = `Acelerando descarga (${job.connections} hilos)...`;
+  emitJobUpdate(job);
+
+  const rawExt = String(chosen.primary.extension || chosen.primary.ext || (chosen.extractMp3 ? 'm4a' : 'mp4'))
+    .toLowerCase()
+    .replace(/^\./, '');
+  const primaryPath = path.join(TMP_DIR, `${job.id}_raw.${rawExt || 'mp4'}`);
+
+  await downloadUrlToFile(chosen.primary.url, primaryPath, job);
+
+  let finalPath = primaryPath;
+  if (chosen.extractMp3) {
+    if (rawExt !== 'mp3') {
+      const mp3Path = path.join(TMP_DIR, `${job.id}.mp3`);
+      job.status = 'merging';
+      job.percent = 96;
+      job.stageText = 'Convirtiendo audio a MP3...';
+      emitJobUpdate(job);
+      await runFfmpegArgs(['-y', '-i', primaryPath, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', mp3Path]);
+      fs.unlink(primaryPath, () => {});
+      finalPath = mp3Path;
+    }
+  } else if (chosen.audio?.url) {
+    const audioExt = String(chosen.audio.extension || chosen.audio.ext || 'm4a').toLowerCase().replace(/^\./, '');
+    const audioPath = path.join(TMP_DIR, `${job.id}_aud.${audioExt}`);
+    await downloadUrlToFile(chosen.audio.url, audioPath, job);
+    const mergedPath = path.join(TMP_DIR, `${job.id}.mp4`);
+    job.status = 'merging';
+    job.percent = 96;
+    job.stageText = 'Uniendo video y audio para iPhone...';
+    emitJobUpdate(job);
+    await runFfmpegArgs([
+      '-y', '-i', primaryPath, '-i', audioPath,
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', mergedPath
+    ]);
+    fs.unlink(primaryPath, () => {});
+    fs.unlink(audioPath, () => {});
+    finalPath = await ensureIosCompatibleMp4(mergedPath, job);
+  } else {
+    if (path.extname(finalPath).toLowerCase() !== '.mp4') {
+      const mp4Path = path.join(TMP_DIR, `${job.id}.mp4`);
+      job.status = 'merging';
+      job.percent = 96;
+      job.stageText = 'Empaquetando MP4 para Fotos de iPhone...';
+      emitJobUpdate(job);
+      await runFfmpegArgs(['-y', '-i', primaryPath, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', mp4Path]);
+      fs.unlink(primaryPath, () => {});
+      finalPath = mp4Path;
+    } else {
+      finalPath = await ensureIosCompatibleMp4(finalPath, job);
+    }
+  }
+
+  const ext = path.extname(finalPath) || (chosen.extractMp3 ? '.mp3' : '.mp4');
+  const stat = fs.statSync(finalPath);
+  const cleanBase = sanitizeFilename(job.title, 'NovaDM_Video');
+
+  job.filePath = finalPath;
+  job.filename = `${cleanBase}${ext}`;
+  job.fileSize = stat.size;
+  job.totalBytes = stat.size;
+  job.downloadedBytes = stat.size;
+  job.mimeType = getMimeFromExt(ext);
+  job.category = chosen.extractMp3 ? 'audio' : getCategoryFromExt(ext, job.mimeType);
+  job.percent = 100;
+  job.status = 'ready';
+  job.stageText = 'Listo para guardar en tu iPhone';
+  emitJobUpdate(job);
+  return job;
+}
+
 function buildYtdlpArgs(url, quality, outTemplate) {
   const args = [
     '--no-playlist',
@@ -951,7 +1284,28 @@ async function createAndRunJob({ url, quality = '720', title = '', source = 'web
       if (classification.mode === 'direct') {
         await runDirectDownload(job, classification);
       } else {
-        await runYtdlpDownload(job);
+        const hasRapid = Boolean(getRapidApiConfig().key);
+        if (hasRapid && isRapidPreferredUrl(url)) {
+          try {
+            await runRapidApiDownload(job);
+          } catch (rapidErr) {
+            if (job.status === 'cancelled') throw rapidErr;
+            job.stageText = 'Probando motor alternativo yt-dlp...';
+            job.percent = 10;
+            emitJobUpdate(job);
+            await runYtdlpDownload(job);
+          }
+        } else {
+          try {
+            await runYtdlpDownload(job);
+          } catch (ytErr) {
+            if (job.status === 'cancelled' || !hasRapid) throw ytErr;
+            job.stageText = 'Cambiando a API fija de respaldo...';
+            job.percent = 12;
+            emitJobUpdate(job);
+            await runRapidApiDownload(job);
+          }
+        }
       }
       return job;
     } catch (err) {
@@ -997,8 +1351,10 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     app: 'NovaDM iOS',
-    version: '2.2.1',
+    version: '2.3.0',
     accelerator: toolStatus.aria2c ? 'aria2c 16x + yt-dlp 8x' : 'yt-dlp 8x',
+    rapidApiConfigured: Boolean(getRapidApiConfig().key),
+    rapidApiHost: getRapidApiConfig().host,
     youtubeCookies: hasCookiesConfigured('https://youtube.com'),
     instagramCookies: hasCookiesConfigured('https://instagram.com'),
     proxyConfigured: Boolean(getProxyUrl()),
@@ -1160,6 +1516,21 @@ app.get('/api/info', async (req, res) => {
       webpage_url: classification.finalUrl || url,
       extractor: 'Descarga Directa 16x'
     });
+  }
+
+  if (getRapidApiConfig().key && isRapidPreferredUrl(url)) {
+    try {
+      const rapid = await fetchRapidApiMedia(url);
+      return res.json({
+        mode: 'rapidapi',
+        title: rapid.title || 'Video sin título',
+        thumbnail: rapid.thumbnail || '',
+        duration: rapid.duration || '',
+        uploader: rapid.uploader || '',
+        webpage_url: url,
+        extractor: rapid.extractor || 'RapidAPI'
+      });
+    } catch {}
   }
 
   const args = [

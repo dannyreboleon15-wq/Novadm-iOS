@@ -1559,7 +1559,7 @@
         txt.textContent = 'En línea';
         const modeLabel = data.tools?.aria2c ? '⚡ Acelerado 16x • Render' : '⚡ Motor 8x • En línea';
         accel.textContent = modeLabel;
-        detail.textContent = `NovaDM v${data.version} • yt-dlp ${data.tools?.ytdlp ? 'OK' : 'Off'} • aria2c ${data.tools?.aria2c ? '16x OK' : 'Off'} • Cookies YT: ${data.youtubeCookies ? 'Activas' : 'Pendientes'}`;
+        detail.textContent = `NovaDM v${data.version} • RapidAPI: ${data.rapidApiConfigured ? 'Activa (Fija)' : 'No config'} • aria2c ${data.tools?.aria2c ? '16x OK' : 'Off'} • yt-dlp ${data.tools?.ytdlp ? 'OK' : 'Off'}`;
         if (manual) showToast('Servidor NovaDM listo y en línea');
       } catch {
         pill.classList.remove('online');
